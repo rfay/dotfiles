@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(docker pull mcr.microsoft.com/playwright:*)",
-      "Bash(docker run --rm --network ddev_default:*)"
+      "Bash(docker run --rm --network ddev_default:*)",
+      "mcp__claude-code-remote__add_repo"
     ]
   }
 }
