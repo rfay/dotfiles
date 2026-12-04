@@ -26,6 +26,11 @@ breaking a machine. When behavior changes, update `README.md` too.
 - Symlinks `claude/CLAUDE.md` as `CLAUDE.md` in the same directories. It
   replaces an identical file there, and leaves a different one alone with a
   warning.
+- Symlinks each file in `claude/instructions/` into `~/.agents/instructions/`,
+  where `claude/CLAUDE.md` imports it, with the same rule for an existing file.
+- Registers `gopls mcp` as a user-scope MCP server in each of those config
+  directories with `claude mcp add`, when `claude` and `gopls` are installed.
+  Claude Code writes that config file itself, so it is never linked.
 - Adds the rules in `claude/permissions.json` to `permissions.allow` in each
   of those directories' `settings.json`, using `jq` or else `python3`. Claude
   Code writes `settings.json` itself, so it is merged, never linked; rules and

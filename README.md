@@ -455,6 +455,18 @@ branch naming convention and pushing ddev branches to the `rfay` fork.
 is left alone with a warning: merge it into `claude/CLAUDE.md`, remove it,
 and re-run `link.sh`.
 
+`claude/instructions/` holds instruction files that `claude/CLAUDE.md`
+imports with `@~/.agents/instructions/<file>`, such as `gopls.md` for Go work
+through the gopls MCP server. `link.sh` links each one into
+`~/.agents/instructions/`, where other agents can read it too, with the same
+rule for an existing file as `CLAUDE.md`.
+
+`link.sh` also registers `gopls mcp` as a user-scope MCP server named `gopls`
+in each config directory, with `claude mcp add`, when `claude` and `gopls` are
+both installed. It prints how to install gopls when it's missing. To drop the
+server on one machine, run `claude mcp remove gopls -s user`; re-running
+`link.sh` adds it back.
+
 `claude/permissions.json` holds global Claude Code permission rules, such as
 allowing the Playwright container on DDEV's `ddev_default` network for browser
 checks of DDEV sites. Claude Code writes `settings.json` itself, so `link.sh`

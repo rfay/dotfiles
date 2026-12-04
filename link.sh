@@ -317,6 +317,62 @@ link_claude_md() {
 
 link_claude_md
 
+# Agent instructions that claude/CLAUDE.md imports with @~/.agents/instructions/.
+# They live in ~/.agents, not ~/.claude, so other agents can read them too.
+# An identical file is replaced by the link; a different one is left alone.
+link_agent_instructions() {
+  local src target
+  mkdir -p ~/.agents/instructions
+  for src in "$DIR"/claude/instructions/*.md; do
+    [ -e "$src" ] || continue
+    target="$HOME/.agents/instructions/$(basename "$src")"
+    [ -L "$target" ] && continue
+    if [ -e "$target" ]; then
+      if ! cmp -s "$target" "$src"; then
+        echo "WARNING: $target differs from claude/instructions/$(basename "$src"); leaving it alone." >&2
+        echo "  Merge it into the repo copy, remove it, and re-run link.sh." >&2
+        continue
+      fi
+      rm "$target"
+    fi
+    ln -s "$src" "$target"
+    echo "Linked claude/instructions/$(basename "$src") into ~/.agents/instructions"
+  done
+}
+
+link_agent_instructions
+
+# claude/instructions/gopls.md needs the gopls MCP server, which Claude Code
+# keeps in its own config file, so register it there rather than linking.
+# Each cc-as.sh profile (~/.claude-<name>) has its own config file.
+register_gopls_mcp() {
+  local config_dir
+  command -v claude >/dev/null 2>&1 || return 0
+  if ! command -v gopls >/dev/null 2>&1; then
+    echo "NOTE: gopls is not installed, so Claude Code gets no gopls MCP server." >&2
+    echo "  Install it with: go install golang.org/x/tools/gopls@latest (or brew install gopls)" >&2
+    echo "  and re-run this script." >&2
+    return 0
+  fi
+  for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
+    config_dir=${config_dir%/}
+    [ -d "$config_dir" ] || continue
+    if [ "$config_dir" = "$HOME/.claude" ]; then
+      set -- env -u CLAUDE_CONFIG_DIR claude
+    else
+      set -- env CLAUDE_CONFIG_DIR="$config_dir" claude
+    fi
+    "$@" mcp get gopls >/dev/null 2>&1 && continue
+    if "$@" mcp add --scope user gopls -- gopls mcp >/dev/null 2>&1; then
+      echo "Registered the gopls MCP server for $config_dir"
+    else
+      echo "WARNING: could not register the gopls MCP server for $config_dir." >&2
+    fi
+  done
+}
+
+register_gopls_mcp
+
 # Global Claude Code permission rules. Claude Code writes settings.json itself,
 # so it can't be a link: add each rule from claude/permissions.json that the
 # file lacks to its permissions.allow, and keep everything else in it.
