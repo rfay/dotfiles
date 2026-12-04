@@ -15,8 +15,9 @@ breaking a machine. When behavior changes, update `README.md` too.
   `shell/zshrc`. Those three home files are regular files, not symlinks —
   that is expected, not breakage.
 - Does per-platform setup that can't live in a shared file: the Parallels
-  and WSL2 1Password bridge units, on macOS the `~/.1password/agent.sock`
-  symlink, the `~/.ssh/config` Include, and the `launchd/` agents, and on
+  and WSL2 1Password bridge units, the `~/.ssh/config` marker block of
+  Includes (`testbots.conf` everywhere, `1password.conf` on macOS), on macOS
+  the `~/.1password/agent.sock` symlink and the `launchd/` agents, and on
   Windows the git ssh override below. `launchd/` plists are copied, not
   symlinked, so after editing one re-run `link.sh` to reload it.
 - Symlinks each directory in `claude/skills/` into `~/.claude/skills/` (and

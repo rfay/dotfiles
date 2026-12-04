@@ -3,6 +3,19 @@
     "allow": [
       "Bash(docker pull mcr.microsoft.com/playwright:*)",
       "Bash(docker run --rm --network ddev_default:*)",
+      "Bash(terraform fmt *)",
+      "Bash(terraform init *)",
+      "Bash(terraform validate *)",
+      "Read(//etc/**)",
+      "Read(//var/lib/**)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:www.drupal.org)",
+      "WebFetch(domain:git.drupalcode.org)",
+      "WebFetch(domain:registry.terraform.io)",
+      "WebFetch(domain:mariadb.org)",
+      "WebFetch(domain:downloads.mariadb.org)",
+      "WebFetch(domain:archive.mariadb.org)",
       "mcp__claude-code-remote__add_repo"
     ]
   }

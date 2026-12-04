@@ -370,6 +370,16 @@ Two pieces handle it:
 
 Check it with `ssh -T git@github.com` in a new git-bash window.
 
+## DDEV test runners over ssh
+
+`.ssh/testbots.conf` sets `User testbot` for the DDEV test runners on
+Tailscale (`tb-*`, `macos-claude`, `macstadium-m1-1`, `rfay-lenovo`), so
+`ssh tb-macos-arm64-4` works without `testbot@`. On every platform, `link.sh`
+symlinks it into `~/.ssh` and adds its `Include` to the marker block at the
+top of `~/.ssh/config`, next to `1password.conf` on macOS. When the repo's
+list of included files changes, re-running `link.sh` rewrites the lines
+inside the marker block and leaves the rest of the file alone.
+
 ## Multiple Claude Code logins
 
 Claude Code keeps its credentials, config, and history under `~/.claude` and

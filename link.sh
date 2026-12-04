@@ -200,30 +200,48 @@ link_macos_1password_sock() {
 link_macos_1password_sock
 
 # ~/.ssh/config is also written by Coder, OrbStack, and Upsun, so rather than
-# owning it, put an Include of .ssh/1password.conf at the top. An Include has
-# to come before the first Host line to apply to every host.
-include_macos_ssh_config() {
-  local target="$HOME/.ssh/config"
-  case "$OSTYPE" in darwin*) ;; *) return 0 ;; esac
-  [ -L ~/.ssh/1password.conf ] || [ -e ~/.ssh/1password.conf ] || ln -s "${DIR}/.ssh/1password.conf" ~/.ssh/1password.conf
-  if [ -e "$target" ]; then
-    grep -qF "$MARK_BEGIN" "$target" && return 0
-    cp "$target" "${target}.pre-dotfiles.bak"
-    echo "Backed up existing $target to ${target}.pre-dotfiles.bak"
+# owning it, put Includes of this repo's .ssh/*.conf in a marker block at the
+# top. An Include has to come before the first Host line to apply everywhere.
+# .ssh/1password.conf is macOS-only; .ssh/testbots.conf is for every platform.
+include_ssh_config() {
+  local target="$HOME/.ssh/config" conf block current
+  local confs="testbots.conf"
+  case "$OSTYPE" in darwin*) confs="1password.conf testbots.conf" ;; esac
+  block=""
+  for conf in $confs; do
+    [ -L ~/.ssh/$conf ] || [ -e ~/.ssh/$conf ] || ln -s "${DIR}/.ssh/$conf" ~/.ssh/$conf
+    block="${block}Include $conf
+"
+  done
+
+  if [ -e "$target" ] && grep -qF "$MARK_BEGIN" "$target"; then
+    current=$(awk -v b="$MARK_BEGIN" -v e="$MARK_END" '$0 == e { exit } inside { print } $0 == b { inside = 1 }' "$target")
+    [ "$current" = "$(printf '%s' "$block")" ] && return 0
+    # Swap the lines between the markers for the current block.
+    SSH_BLOCK="$block" awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
+      $0 == b { print; printf "%s", ENVIRON["SSH_BLOCK"]; skip = 1; next }
+      $0 == e { skip = 0 }
+      !skip { print }
+    ' "$target" > "${target}.dotfiles.tmp"
+  else
+    if [ -e "$target" ]; then
+      cp "$target" "${target}.pre-dotfiles.bak"
+      echo "Backed up existing $target to ${target}.pre-dotfiles.bak"
+    fi
+    {
+      echo "$MARK_BEGIN"
+      printf "%s" "$block"
+      echo "$MARK_END"
+      echo ""
+      [ -e "$target" ] && cat "$target"
+    } > "${target}.dotfiles.tmp"
   fi
-  {
-    echo "$MARK_BEGIN"
-    echo "Include 1password.conf"
-    echo "$MARK_END"
-    echo ""
-    [ -e "$target" ] && cat "$target"
-  } > "${target}.dotfiles.tmp"
   chmod 600 "${target}.dotfiles.tmp"
   mv "${target}.dotfiles.tmp" "$target"
-  echo "Wired $target to include ~/.ssh/1password.conf"
+  echo "Wired $target to include $confs from ~/.ssh"
 }
 
-include_macos_ssh_config
+include_ssh_config
 
 # launchd agents are copied, not symlinked, because launchd doesn't reliably
 # load a symlinked plist at login. A changed plist is reloaded in place.
