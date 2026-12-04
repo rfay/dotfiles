@@ -380,6 +380,44 @@ top of `~/.ssh/config`, next to `1password.conf` on macOS. When the repo's
 list of included files changes, re-running `link.sh` rewrites the lines
 inside the marker block and leaves the rest of the file alone.
 
+### Read-only access for Claude Code: tb-read
+
+`bin/tb-read` lets Claude Code read a test runner without a prompt, while
+anything that could change one still asks:
+
+```bash
+tb-read tb-macos-arm64-4 tail -n 50 '~/tmp/socktainer.log'
+tb-read tb-win11-06 Get-Content -Tail 50 'C:\buildkite-agent\buildkite-agent.log'
+tb-read --wsl tb-wsl-12 cat /etc/os-release
+tb-read tb-macos-arm64-4 --probe job-status
+tb-read --dry-run tb-macos-arm64-4 ls '~/tmp'   # show what would be sent
+```
+
+It runs one command from a fixed list per platform, and refuses options that
+write or never exit, such as `tail -f` or `find -exec`. It builds the command
+here and sends it base64-encoded, with `sh` on macOS and Linux and
+`powershell -EncodedCommand` on Windows. So the runner's shell never parses
+an argument: `;`, `$(...)` and quotes arrive as text. Only path globs such as
+`~/tmp/*.log` stay unquoted. Pipes run locally:
+`tb-read HOST cat FILE | grep x`.
+
+For reads that need several commands, `testbot-probes/` holds reviewed
+scripts, run with `--probe NAME`. Every run is logged to
+`~/.local/state/tb-read.log`.
+
+Install it owned by root after reviewing a change. It goes under
+`/usr/local/share/tb-read/`, where every directory is root-owned, so neither
+the program nor the probes can be changed or replaced without sudo:
+
+```bash
+sudo bin/tb-read-install
+```
+
+Then allow `Bash(/usr/local/share/tb-read/bin/tb-read *)` in Claude Code's
+settings. The rule names the installed path on purpose: a copy elsewhere, or
+an edit in this checkout, gets no free pass. `bats tests/tb-read.bats` checks that shell
+syntax in arguments is never executed and that writes are refused.
+
 ## Multiple Claude Code logins
 
 Claude Code keeps its credentials, config, and history under `~/.claude` and

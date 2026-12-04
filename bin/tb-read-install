@@ -1,0 +1,28 @@
+#!/bin/bash
+#
+# Installs tb-read and its probes in /usr/local/share/tb-read, where every
+# directory on the path is owned by root, so neither can be changed or
+# replaced without sudo. Claude Code's allow rule names the installed path,
+# so a copy anywhere else, or an edit in the checkout, gets no free pass.
+# Run with sudo after reviewing a change: sudo bin/tb-read-install
+
+set -o errexit
+[ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+ROOT=/usr/local/share/tb-read
+
+for d in /usr/local /usr/local/share; do
+  [ "$(stat -f %u "$d" 2>/dev/null || stat -c %u "$d")" = 0 ] || {
+    echo "$d is not owned by root, so files under it could be replaced without sudo." >&2
+    exit 1
+  }
+done
+
+install -d -o root -g 0 -m 755 "$ROOT" "$ROOT/bin" "$ROOT/probes" "$ROOT/probes/posix" "$ROOT/probes/windows"
+install -o root -g 0 -m 755 "$DIR/bin/tb-read" "$ROOT/bin/tb-read"
+rm -f "$ROOT"/probes/posix/* "$ROOT"/probes/windows/*
+install -o root -g 0 -m 644 "$DIR"/testbot-probes/posix/*.sh "$ROOT/probes/posix/"
+install -o root -g 0 -m 644 "$DIR"/testbot-probes/windows/*.ps1 "$ROOT/probes/windows/"
+echo "Installed $ROOT/bin/tb-read and these probes:"
+ls "$ROOT"/probes/posix "$ROOT"/probes/windows

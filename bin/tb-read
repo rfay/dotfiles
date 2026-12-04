@@ -1,0 +1,370 @@
+#!/bin/bash
+#
+# tb-read: run one read-only command, or a reviewed probe script, on a DDEV
+# test runner, so Claude Code can be allowed to run it without a prompt.
+#
+#   tb-read [--dry-run] HOST COMMAND [ARGS...]
+#   tb-read [--dry-run] --wsl [--distro NAME] HOST COMMAND [ARGS...]
+#   tb-read [--dry-run] HOST --probe NAME
+#   tb-read --list
+#
+# The command has to be on the list for the host's platform, and some
+# options are refused (tail -f, find -exec, ...). The command is built here
+# and sent base64-encoded, so the runner's shell never parses user text:
+# arguments arrive as literal strings, and only plain glob words such as
+# ~/tmp/*.log stay unquoted. Pipes belong on this side:
+#   tb-read tb-macos-arm64-4 cat '~/tmp/socktainer.log' | grep NXDOMAIN
+#
+# Probes are reviewed scripts in the probes directory next to this program,
+# for reads that need more than one command. Anything else needs plain ssh,
+# which asks first. Every run is logged to ~/.local/state/tb-read.log.
+
+PROG=tb-read
+SSH_OPTS="-n -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+POSIX_PATH='PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; export PATH'
+MAX_ENCODED=7000
+
+die() {
+  echo "$PROG: $*" >&2
+  exit 2
+}
+
+refuse() {
+  echo "$PROG: refused: $*" >&2
+  echo "  Run it with plain ssh instead, which asks for approval, or propose a probe." >&2
+  exit 3
+}
+
+# Resolve symlinks by hand; old macOS readlink has no -f.
+self_dir() {
+  local path=$0 dir
+  while [ -L "$path" ]; do
+    dir=$(cd "$(dirname "$path")" && pwd)
+    path=$(readlink "$path")
+    case "$path" in /*) ;; *) path="$dir/$path" ;; esac
+  done
+  cd "$(dirname "$path")" && pwd
+}
+
+# Installed as /usr/local/share/tb-read/bin/tb-read, probes are next to bin/;
+# run from the dotfiles checkout, they are the checkout's testbot-probes/.
+probes_dir() {
+  local dir
+  dir=$(self_dir)
+  if [ -d "$dir/../probes" ]; then
+    echo "$dir/../probes"
+  else
+    echo "$dir/../testbot-probes"
+  fi
+}
+
+host_os() {
+  case "$1" in
+    tb-macos-*|macos-claude|macstadium-m1-*) echo posix ;;
+    tb-win11-*|tb-wsl-*|rfay-lenovo) echo windows ;;
+    *) echo "" ;;
+  esac
+}
+
+lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# A path made only of these characters stays unquoted, so ~ and * ? globs
+# expand; none of them is otherwise special to sh. Everything else, including
+# a regex such as foo.*, is single-quoted and arrives literally.
+sh_word() {
+  case "$1" in
+    *[!A-Za-z0-9_./~*?:@,+%-]*) ;;
+    \~* | */*) printf '%s' "$1"; return ;;
+    *[*?]*) ;;
+    ?*) printf '%s' "$1"; return ;;
+  esac
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# PowerShell single-quoted literal. Non-ASCII is refused earlier, so the
+# curly quotes PowerShell also accepts as quote marks can't appear.
+ps_word() {
+  case "$1" in
+    -[A-Za-z]*)
+      case "$1" in
+        *[!A-Za-z-]*) ;;
+        *) printf '%s' "$1"; return ;;
+      esac
+      ;;
+  esac
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"
+}
+
+check_text() {
+  local a
+  # Byte-wise, not by locale: in UTF-8, [:print:] accepts curly quotes.
+  for a in "$@"; do
+    case "$a" in
+      *$'\n'*) refuse "argument contains a newline" ;;
+    esac
+    if printf '%s' "$a" | LC_ALL=C grep -q '[^ -~]'; then
+      refuse "argument contains a control or non-ASCII character"
+    fi
+  done
+}
+
+check_docker() {
+  local a sub=$1
+  case "$sub" in
+    ps|inspect|images|version|info) ;;
+    logs)
+      for a in "$@"; do
+        case "$a" in
+          --follow*) refuse "docker logs --follow never exits" ;;
+          --*) ;;
+          -*f*) refuse "docker logs -f never exits" ;;
+        esac
+      done
+      ;;
+    context)
+      case "$2" in
+        show|ls) ;;
+        *) refuse "docker context $2" ;;
+      esac
+      ;;
+    *) refuse "docker $sub is not on the list" ;;
+  esac
+}
+
+check_posix() {
+  local cmd=$1 a
+  shift
+  case "$cmd" in
+    ls|cat|head|wc|df|du|uptime|pgrep|ps|uname|sw_vers|hostname|whoami|id|stat|vm_stat|lsof|grep|egrep|fgrep) ;;
+    tail)
+      for a in "$@"; do
+        case "$a" in
+          --follow*|--retry) refuse "tail $a never exits" ;;
+          --*) ;;
+          -*[fF]*) refuse "tail -f never exits" ;;
+        esac
+      done
+      ;;
+    date)
+      for a in "$@"; do
+        case "$a" in
+          +* | -u | -R) ;;
+          *) refuse "date takes only -u, -R and a +format here" ;;
+        esac
+      done
+      ;;
+    find)
+      for a in "$@"; do
+        case "$a" in
+          -exec|-execdir|-ok|-okdir|-delete|-fprint|-fprint0|-fprintf|-fls)
+            refuse "find $a" ;;
+        esac
+      done
+      ;;
+    log)
+      [ "$1" = show ] || refuse "log $1; only log show is allowed"
+      ;;
+    launchctl)
+      case "$1" in
+        list|print|print-disabled) ;;
+        *) refuse "launchctl $1" ;;
+      esac
+      ;;
+    pmset)
+      [ "$1" = -g ] || refuse "pmset takes only -g"
+      ;;
+    sysctl)
+      for a in "$@"; do
+        case "$a" in
+          -[anhNe]|-[anhNe][anhNe]) ;;
+          -* | *=*) refuse "sysctl $a" ;;
+        esac
+      done
+      ;;
+    journalctl)
+      for a in "$@"; do
+        case "$a" in
+          --follow|--vacuum*|--rotate|--flush|--sync|--relinquish-var|--smart-relinquish-var|--setup-keys|--update-catalog)
+            refuse "journalctl $a" ;;
+          --*) ;;
+          -*f*) refuse "journalctl -f never exits" ;;
+        esac
+      done
+      ;;
+    systemctl)
+      while [ "$1" = --user ] || [ "$1" = --no-pager ]; do shift; done
+      case "$1" in
+        status|list-units|list-timers|is-active|is-enabled|show|cat) ;;
+        *) refuse "systemctl $1" ;;
+      esac
+      for a in "$@"; do
+        case "$a" in
+          -H*|--host*|-M*|--machine*) refuse "systemctl $a" ;;
+        esac
+      done
+      ;;
+    docker) check_docker "$@" ;;
+    limactl) [ "$1" = list ] || refuse "limactl $1" ;;
+    colima)
+      case "$1" in
+        status|list) ;;
+        *) refuse "colima $1" ;;
+      esac
+      ;;
+    *) refuse "$cmd is not on the list for macOS and Linux runners" ;;
+  esac
+}
+
+check_windows() {
+  local cmd=$1 a
+  shift
+  case "$cmd" in
+    Get-ChildItem|Get-Item|Select-String|Get-Process|Get-Service|Get-Date|Get-CimInstance|Get-WinEvent|Get-PSDrive|Get-Volume|Get-NetTCPConnection|Test-Path|whoami|hostname|tasklist) ;;
+    Get-Content)
+      for a in "$@"; do
+        case "$(lower "$a")" in
+          -wait*) refuse "Get-Content -Wait never exits" ;;
+        esac
+      done
+      ;;
+    wsl)
+      for a in "$@"; do
+        case "$a" in
+          -l|--list|-v|--verbose|--status|-q|--quiet) ;;
+          *) refuse "wsl $a; only listing and --status are allowed (use --wsl to run in WSL)" ;;
+        esac
+      done
+      ;;
+    ipconfig)
+      [ $# -eq 0 ] || [ "$*" = /all ] || refuse "ipconfig $*"
+      ;;
+    docker) check_docker "$@" ;;
+    *) refuse "$cmd is not on the list for Windows runners" ;;
+  esac
+}
+
+encode_posix() {
+  printf '%s\n%s\n' "$POSIX_PATH" "$1" | base64 | tr -d '\n'
+}
+
+encode_ps() {
+  printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n'
+}
+
+# The PowerShell prologue and epilogue are fixed text: UTF-8 output, WSL
+# output as UTF-8 instead of UTF-16, and wide formatting so tables aren't cut.
+# shellcheck disable=SC2016
+ps_script() {
+  printf '%s\n' '$ProgressPreference = "SilentlyContinue"' \
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8' \
+    '$env:WSL_UTF8 = "1"' \
+    "& { $1 } | Out-String -Width 4096"
+}
+
+dry_run=0
+use_wsl=0
+distro=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry_run=1; shift ;;
+    --wsl) use_wsl=1; shift ;;
+    --distro)
+      [ $# -ge 2 ] || die "--distro needs a name"
+      distro=$2
+      shift 2
+      ;;
+    --list)
+      echo "Hosts: tb-macos-*, macos-claude, macstadium-m1-* (macOS); tb-win11-*, tb-wsl-*, rfay-lenovo (Windows)"
+      echo "Probes in $(probes_dir):"
+      (cd "$(probes_dir)" 2>/dev/null && ls posix windows 2>/dev/null)
+      echo "Commands: see check_posix and check_windows in $(self_dir)/$PROG"
+      exit 0
+      ;;
+    -h|--help)
+      sed -n '3,20p' "$(self_dir)/$PROG" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    -*) die "unknown option $1" ;;
+    *) break ;;
+  esac
+done
+
+[ $# -ge 2 ] || die "usage: $PROG [--dry-run] [--wsl [--distro NAME]] HOST COMMAND [ARGS...] | HOST --probe NAME"
+host=$1
+shift
+case "$host" in
+  *[!a-z0-9-]*) die "bad host name: $host" ;;
+esac
+os=$(host_os "$host")
+[ -n "$os" ] || refuse "$host is not a known test runner"
+case "$distro" in
+  *[!A-Za-z0-9._-]*) die "bad distro name: $distro" ;;
+esac
+if [ "$use_wsl" = 1 ] && [ "$os" != windows ]; then
+  die "--wsl is only for Windows runners"
+fi
+check_text "$@"
+
+if [ "$1" = --probe ]; then
+  [ $# -eq 2 ] || die "--probe takes one name"
+  case "$2" in
+    *[!a-z0-9-]*) die "bad probe name: $2" ;;
+  esac
+  probe_os=$os
+  [ "$use_wsl" = 1 ] && probe_os=posix
+  if [ "$probe_os" = posix ]; then
+    probe="$(probes_dir)/posix/$2.sh"
+  else
+    probe="$(probes_dir)/windows/$2.ps1"
+  fi
+  [ -f "$probe" ] || refuse "no probe $2 for $probe_os in $(probes_dir)"
+  body=$(cat "$probe")
+  what="probe $2"
+else
+  if [ "$os" = posix ] || [ "$use_wsl" = 1 ]; then
+    check_posix "$@"
+    body=""
+    for a in "$@"; do
+      body="$body$(sh_word "$a") "
+    done
+  else
+    check_windows "$@"
+    body="& $(ps_word "$1")"
+    shift
+    for a in "$@"; do
+      body="$body $(ps_word "$a")"
+    done
+  fi
+  what="$*"
+fi
+
+if [ "$os" = posix ]; then
+  remote="echo $(encode_posix "$body") | base64 -d | /bin/sh"
+  shown=$body
+elif [ "$use_wsl" = 1 ]; then
+  wsl_cmd="& wsl.exe"
+  [ -n "$distro" ] && wsl_cmd="$wsl_cmd -d '$distro'"
+  wsl_cmd="$wsl_cmd -e sh -c 'echo $(encode_posix "$body") | base64 -d | sh'"
+  remote="powershell -NoProfile -NonInteractive -EncodedCommand $(encode_ps "$(ps_script "$wsl_cmd")")"
+  shown="(in WSL${distro:+ $distro}) $body"
+else
+  remote="powershell -NoProfile -NonInteractive -EncodedCommand $(encode_ps "$(ps_script "$body")")"
+  shown=$body
+fi
+[ ${#remote} -le $MAX_ENCODED ] || die "command too long once encoded (${#remote} > $MAX_ENCODED)"
+
+if [ "$dry_run" = 1 ]; then
+  echo "host:    testbot@$host ($os)"
+  echo "runs:    $shown"
+  echo "remote:  $remote"
+  exit 0
+fi
+
+# shellcheck disable=SC2086,SC2029
+ssh $SSH_OPTS "testbot@$host" "$remote"
+rc=$?
+mkdir -p ~/.local/state
+printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$host" "$rc" "$what" >> ~/.local/state/tb-read.log
+exit $rc
