@@ -38,6 +38,7 @@ find_op_signer() {
     f=$(cygpath -u "$LOCALAPPDATA")
     set -- "$@" "$f/Microsoft/WindowsApps/op-ssh-sign.exe" "$f/1Password/app/8/op-ssh-sign.exe"
   fi
+  [ -d "/c/Program Files/1Password" ] && set -- "$@" "/c/Program Files/1Password/app/8/op-ssh-sign.exe"
   for f in "$@"; do
     [ -x "$f" ] && echo "$f" && return
   done

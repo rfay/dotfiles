@@ -183,10 +183,31 @@ esac
 # Windows one in the machine-local config, since the shared .gitconfig is also
 # used on macOS/Linux. This covers git run outside git-bash (VS Code, etc.);
 # shell/bash_profile handles plain `ssh` in git-bash.
+# Without 1Password there is no such pipe, so leave git's own ssh alone, and
+# take back the setting if an earlier run added it.
+windows_1password_installed() {
+  local f localapp=""
+  [ -n "$LOCALAPPDATA" ] && localapp=$(cygpath -u "$LOCALAPPDATA")
+  for f in "$localapp/1Password/app/8/1Password.exe" \
+           "/c/Program Files/1Password/app/8/1Password.exe" \
+           "$localapp/Microsoft/WindowsApps/op-ssh-sign.exe"; do
+    [ -e "$f" ] && return 0
+  done
+  return 1
+}
+
 configure_windows_git_ssh() {
   local win_ssh="C:/Windows/System32/OpenSSH/ssh.exe"
   case "$OSTYPE" in msys|cygwin) ;; *) return 0 ;; esac
+  if ! windows_1password_installed; then
+    if [ "$(git config --file ~/.gitconfig.local core.sshCommand 2>/dev/null)" = "$win_ssh" ]; then
+      git config --file ~/.gitconfig.local --unset core.sshCommand
+      echo "Removed core.sshCommand from ~/.gitconfig.local: 1Password isn't installed"
+    fi
+    return 0
+  fi
   [ -x "/c/Windows/System32/OpenSSH/ssh.exe" ] || return 0
+  [ "$(git config --file ~/.gitconfig.local core.sshCommand 2>/dev/null)" = "$win_ssh" ] && return 0
   git config --file ~/.gitconfig.local core.sshCommand "$win_ssh"
   echo "Set core.sshCommand=$win_ssh in ~/.gitconfig.local (1Password SSH agent)"
 }
