@@ -79,7 +79,8 @@
   format = ssh
 
 [gpg "ssh"]
-  program = "op-ssh-sign"
+  # Signs with 1Password, else ssh-agent; verifies with ssh-keygen.
+  program = ~/bin/git-ssh-sign
 
 [rerere]
 	enabled = true
@@ -91,6 +92,10 @@
 # macOS repos live under /Users/, so it also won't fire there.
 [includeIf "gitdir:/home/"]
 	path = ~/.gitconfig.linux
+
+# Written by link.sh, only on hosts with nothing that can sign.
+[include]
+	path = ~/.gitconfig.no-signer
 
 [include]
 	path = ~/.gitconfig.local

@@ -11,8 +11,9 @@
 # COMMON USE CASES
 # -----------------------------------------------------------------------
 #
-# 1. Disable commit signing on machines without 1Password / op-ssh-sign
-#    (e.g. Linux servers, CI hosts, WSL without the Windows op-ssh-sign-wsl.exe):
+# 1. Turn commit signing on or off for this machine. link.sh already turns
+#    it off, in ~/.gitconfig.no-signer, where nothing can sign; this wins over
+#    that either way. ~/bin/git-ssh-sign --check reports what can sign.
 #
 # [commit]
 # 	gpgsign = false

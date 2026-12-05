@@ -83,13 +83,18 @@
   format = ssh
 
 [gpg "ssh"]
-  # Signs with 1Password's op-ssh-sign-wsl.exe, verifies with ssh-keygen.
-  program = ~/bin/op-ssh-sign-wsl.sh
+  # Signs with 1Password's op-ssh-sign-wsl.exe, else ssh-agent; verifies
+  # with ssh-keygen.
+  program = ~/bin/git-ssh-sign
   allowedSignersFile = ~/.ssh/allowed_signers
 
 [commit]
   gpgsign = true
   verbose = true
+
+# Written by link.sh, only on hosts with nothing that can sign.
+[include]
+	path = ~/.gitconfig.no-signer
 
 [include]
 	path = ~/.gitconfig.local

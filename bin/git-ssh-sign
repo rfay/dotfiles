@@ -1,0 +1,133 @@
+#!/bin/bash
+# gpg.ssh.program on every platform. Git calls this with ssh-keygen's
+# arguments. "-Y sign" tries 1Password's signer, with a timeout so a
+# 1Password that never answers can't hang the commit, then ssh-keygen,
+# which can sign when an ssh-agent holds the key. Everything else (verify,
+# find-principals, check-novalidate) goes to ssh-keygen, because 1Password's
+# WSL signer can't read Linux paths like gpg.ssh.allowedSignersFile.
+#
+# A failed signature aborts the commit; git has no way to fall back to an
+# unsigned one. link.sh writes ~/.gitconfig.no-signer, turning signing off,
+# on hosts where "git-ssh-sign --check" finds nothing that can sign.
+#
+#   GIT_SSH_SIGN_TIMEOUT  seconds to wait for 1Password (default 30)
+#   GIT_SSH_SIGN_OP       1Password signer to use; set it empty for none
+
+find_op_signer() {
+  local f
+  if [ -n "${GIT_SSH_SIGN_OP+set}" ]; then
+    [ -n "$GIT_SSH_SIGN_OP" ] && echo "$GIT_SSH_SIGN_OP"
+    [ -n "$GIT_SSH_SIGN_OP" ]
+    return
+  fi
+  # Git started outside a login shell (VS Code, services) may lack the
+  # 1Password directories on PATH, so also try where 1Password installs it.
+  if [ -n "$WSL_DISTRO_NAME" ]; then
+    command -v op-ssh-sign-wsl.exe && return
+    for f in /mnt/c/Users/"$USER"/AppData/Local/Microsoft/WindowsApps/op-ssh-sign-wsl.exe \
+             /mnt/c/Users/*/AppData/Local/Microsoft/WindowsApps/op-ssh-sign-wsl.exe; do
+      [ -e "$f" ] && echo "$f" && return
+    done
+    return 1
+  fi
+  command -v op-ssh-sign && return
+  set -- /Applications/1Password.app/Contents/MacOS/op-ssh-sign \
+         "$HOME/Applications/1Password.app/Contents/MacOS/op-ssh-sign" \
+         /opt/1Password/op-ssh-sign
+  if [ -n "$LOCALAPPDATA" ] && command -v cygpath >/dev/null 2>&1; then
+    f=$(cygpath -u "$LOCALAPPDATA")
+    set -- "$@" "$f/Microsoft/WindowsApps/op-ssh-sign.exe" "$f/1Password/app/8/op-ssh-sign.exe"
+  fi
+  for f in "$@"; do
+    [ -x "$f" ] && echo "$f" && return
+  done
+  return 1
+}
+
+# True when an ssh-agent holds the key in user.signingkey, which git
+# gives either as the public key itself or as the path to a key file.
+agent_has_key() {
+  local key
+  key=$(git config user.signingkey) || return 1
+  key=${key#key::}
+  case "$key" in
+    *" "*) ;;
+    *) key=$(cat "${key/#\~/$HOME}" 2>/dev/null) || return 1 ;;
+  esac
+  key=$(echo "$key" | awk '{print $2}')
+  [ -n "$key" ] && ssh-add -L 2>/dev/null | grep -qF "$key"
+}
+
+# Runs "$@", killing it after $1 seconds. Returns 124 on timeout. Git
+# reads this program's stderr until EOF, so nothing may outlive it holding
+# that pipe: set -m gives "$@" its own process group, killed as a whole,
+# and the watcher's output goes to /dev/null.
+run_with_timeout() {
+  local secs=$1 pid watcher status
+  shift
+  set -m
+  "$@" &
+  pid=$!
+  set +m
+  (
+    trap 'kill "$s" 2>/dev/null; exit 0' TERM
+    sleep "$secs" & s=$!
+    wait "$s"
+    kill -TERM -- -"$pid" 2>/dev/null || kill "$pid" 2>/dev/null
+  ) </dev/null >/dev/null 2>&1 &
+  watcher=$!
+  wait "$pid"
+  status=$?
+  if kill -0 "$watcher" 2>/dev/null; then
+    kill "$watcher" 2>/dev/null
+    wait "$watcher" 2>/dev/null
+    return "$status"
+  fi
+  return 124
+}
+
+if [ "$1" = "--check" ]; then
+  if op=$(find_op_signer); then
+    echo "1Password signer: $op"
+  elif agent_has_key; then
+    echo "ssh-agent holds the signing key"
+  else
+    echo "no 1Password signer, and no ssh-agent with the signing key" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+signing=
+prev=
+for arg in "$@"; do
+  [ "$prev" = "-Y" ] && [ "$arg" = "sign" ] && signing=1
+  prev=$arg
+done
+[ -n "$signing" ] || exec ssh-keygen "$@"
+
+# The last argument is the file to sign; the signature goes in $buffer.sig.
+for buffer in "$@"; do :; done
+
+timeout=${GIT_SSH_SIGN_TIMEOUT:-30}
+if op=$(find_op_signer); then
+  run_with_timeout "$timeout" "$op" "$@"
+  status=$?
+  [ "$status" -eq 0 ] && exit 0
+  if [ "$status" -eq 124 ]; then
+    echo "git-ssh-sign: $op did not answer within ${timeout}s; is 1Password running and unlocked?" >&2
+  else
+    echo "git-ssh-sign: $op failed (exit $status)" >&2
+  fi
+else
+  echo "git-ssh-sign: no 1Password signer found" >&2
+fi
+
+rm -f "$buffer.sig"
+if ssh-keygen "$@"; then
+  echo "git-ssh-sign: signed with ssh-keygen instead" >&2
+  exit 0
+fi
+echo "git-ssh-sign: could not sign. To commit unsigned this once:" >&2
+echo "  git -c commit.gpgsign=false commit ..." >&2
+exit 1

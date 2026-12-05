@@ -12,7 +12,7 @@
 
 set -o errexit
 
-LINKITEMS=".gitconfig .gitconfig.linux .gitconfig-wsl2 .gitignore .oh-my-zsh .ssh/allowed_signers bin/cc-as.sh bin/cc-remote-control.sh bin/code-as.sh bin/brewlink_ddev.sh bin/relink_ddev.sh bin/switchcompose.sh bin/unlink_ddev.sh bin/wsl2setup.sh bin/op-ssh-sign-wsl.sh"
+LINKITEMS=".gitconfig .gitconfig.linux .gitconfig-wsl2 .gitignore .oh-my-zsh .ssh/allowed_signers bin/cc-as.sh bin/cc-remote-control.sh bin/code-as.sh bin/brewlink_ddev.sh bin/relink_ddev.sh bin/switchcompose.sh bin/unlink_ddev.sh bin/wsl2setup.sh bin/git-ssh-sign"
 NOLINKITEMS=".bash_sshagent"
 
 # target (relative to $HOME) -> source (relative to this repo)
@@ -57,6 +57,14 @@ for item in $LINKITEMS; do
   [ ! -L ~/$item ] && ln -s ${DIR}/$item ~/$item
 done
 set +x
+
+# Links to files this repo no longer has.
+for item in bin/op-ssh-sign-wsl.sh; do
+  if [ -L ~/$item ] && [ "$(readlink ~/$item)" = "${DIR}/$item" ]; then
+    rm ~/$item
+    echo "Removed ~/$item, which this repo no longer has"
+  fi
+done
 
 inject() {
   local target=$1 source_rel=$2
@@ -184,6 +192,31 @@ configure_windows_git_ssh() {
 }
 
 configure_windows_git_ssh
+
+# A gpg.ssh.program can only sign or fail, so on a host where nothing can
+# sign, every commit would fail. There, write ~/.gitconfig.no-signer to turn
+# signing off; both global configs include it before ~/.gitconfig.local,
+# which can still turn signing back on. Removed once a signer turns up.
+configure_signing_fallback() {
+  local target="$HOME/.gitconfig.no-signer" header="# Written by rfay dotfiles link.sh"
+  if "$DIR/bin/git-ssh-sign" --check >/dev/null 2>&1; then
+    if [ -f "$target" ] && grep -qF "$header" "$target"; then
+      rm "$target"
+      echo "Removed $target: this host can sign commits now"
+    fi
+    return 0
+  fi
+  [ -f "$target" ] && return 0
+  {
+    echo "$header: no 1Password signer, and no ssh-agent"
+    echo "# with the signing key, when it last ran. Re-run link.sh once one exists."
+    echo "[commit]"
+    echo "	gpgsign = false"
+  } > "$target"
+  echo "Wrote $target: nothing on this host can sign, so commits are unsigned"
+}
+
+configure_signing_fallback
 
 # On macOS, give 1Password's agent socket the same ~/.1password/agent.sock path
 # it has on WSL2, so ~/.ssh/config can use one IdentityAgent line with no

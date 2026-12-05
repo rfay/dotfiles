@@ -69,14 +69,24 @@ Both include `~/.gitconfig.local` last, for machine-specific settings. That
 file is real and per-machine; the tracked `.gitconfig.local.example` is only a
 commented template and is not linked.
 
-Commit signing differs by platform:
+Commit signing goes through `bin/git-ssh-sign` (`gpg.ssh.program`) on every
+platform. It signs with 1Password's signer (`op-ssh-sign`, or
+`op-ssh-sign-wsl.exe` on WSL2), giving up after `GIT_SSH_SIGN_TIMEOUT`
+seconds (default 30), then with `ssh-keygen` through an ssh-agent; it sends
+verification to `ssh-keygen`. Git can't fall back to an unsigned commit when
+the program fails, so whether signing is on is decided per host:
 
-- macOS and Windows: `gpg.ssh.program = "op-ssh-sign"`, found on PATH (on
-  Windows, in `%LOCALAPPDATA%\Microsoft\WindowsApps`).
-- WSL2: `bin/op-ssh-sign-wsl.sh`, which sends signing to 1Password's
-  `op-ssh-sign-wsl.exe` and verification to Linux `ssh-keygen`.
+- `link.sh` writes `~/.gitconfig.no-signer`, which turns signing off, when
+  `git-ssh-sign --check` finds no 1Password signer and no ssh-agent holding
+  the key, and removes it once one exists. Both global configs include it
+  just before `~/.gitconfig.local`.
 - Other Linux: `.gitconfig.linux` turns signing off, since most of these
-  hosts don't have the key. `~/.gitconfig.local` turns it back on per host.
+  hosts don't have the key.
+- `~/.gitconfig.local` can turn signing back on for one host.
+
+When signing fails anyway, for example because 1Password is locked or not
+running, the error says so and suggests `git -c commit.gpgsign=false commit`.
+Test `bin/git-ssh-sign` with `bats tests/git-ssh-sign.bats`.
 
 ## Windows / Git Bash
 

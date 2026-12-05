@@ -139,6 +139,26 @@ cp .bash_secrets.example ~/.bash_secrets
 # edit ~/.bash_secrets and fill in your actual tokens
 ```
 
+## Commit signing
+
+Commits are signed with the SSH key in `user.signingkey`. Git runs
+`bin/git-ssh-sign` (linked as `~/bin/git-ssh-sign`) to sign, which tries,
+in order:
+
+1. 1Password's signer: `op-ssh-sign` on macOS, Windows, and Linux, or
+   `op-ssh-sign-wsl.exe` on WSL2. If 1Password doesn't answer within 30
+   seconds (set `GIT_SSH_SIGN_TIMEOUT` to change that), it moves on.
+2. `ssh-keygen`, which signs when an ssh-agent holds the key.
+
+If neither works, the commit fails with a message saying why and how to
+commit unsigned once: `git -c commit.gpgsign=false commit ...`.
+
+On a machine where nothing can sign, `link.sh` writes
+`~/.gitconfig.no-signer`, which turns signing off so commits work. Re-run
+`link.sh` after installing 1Password and it removes the file. To decide
+for yourself, set `commit.gpgsign` in `~/.gitconfig.local`, which wins
+over both. `~/bin/git-ssh-sign --check` reports what can sign.
+
 ## SSH agent (optional)
 
 `.bash_sshagent` auto-launches (and reuses across shells) an `ssh-agent`
@@ -318,12 +338,12 @@ container.
    ddev auth ssh              # lists the keys containers can use
    ```
 
-Commit signing in `.gitconfig-wsl2` still uses 1Password's Windows
-`op-ssh-sign-wsl.exe`, which talks to 1Password directly and doesn't need
-the bridge. Git reaches it through `bin/op-ssh-sign-wsl.sh`, which hands
-signing to the `.exe` and signature checks (`git log --show-signature`,
-`git verify-commit`) to Linux `ssh-keygen`, because the Windows program
-can't open `~/.ssh/allowed_signers`.
+Commit signing on WSL2 uses 1Password's Windows `op-ssh-sign-wsl.exe`,
+which talks to 1Password directly and doesn't need the bridge. Git reaches
+it through `bin/git-ssh-sign`, which hands signature checks
+(`git log --show-signature`, `git verify-commit`) to Linux `ssh-keygen`,
+because the Windows program can't open `~/.ssh/allowed_signers`. See
+[Commit signing](#commit-signing).
 
 If `ssh-add -l` fails, check the unit first. `journalctl --user -u
 1password-wsl2-bridge.service` shows its log; a unit that runs but can't

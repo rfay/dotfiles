@@ -7,6 +7,7 @@
   - I approve pushes by reading the command, so it has to look like what I'd type. Add the remote as a separate command, never in the same command as a push. Push with one plain `git push -u rfay <branch>`, `git push rfay <branch>`, or `git push --force-with-lease rfay <branch>`, with no `&&`, `;`, pipes, loops, `sleep`, variables, `cd` or `bash -c`. If the cwd isn't the checkout, use `git -C <absolute path>`, except where the repo says its `ask` rule needs the plain form.
   - Just before the push, tell me in a line or two the branch, the remote URL, the commits (from a separate `git log --oneline`), and whether it's a force push and why.
   - On a network error, tell me and run the same command again as a new call. Never write a retry loop.
+- Commit signing rarely matters, because most of my PRs are squash-merged on GitHub. If a commit fails because it can't be signed (1Password missing, locked or not answering), commit again with `git -c commit.gpgsign=false commit ...` without asking, and mention it. Ask first only where the repo's own instructions require signed commits.
 - When you need a temporary directory, use ~/tmp
 - Avoid the word "Comprehensive". It just shows AI writing.
 - Avoid saying "works perfectly".
