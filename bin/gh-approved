@@ -1,0 +1,51 @@
+#!/bin/bash
+#
+# gh-approved: list open, non-draft PRs that someone has approved, with a
+# CI summary. Run as `gh approved [OWNER/REPO]` (link.sh adds the gh alias);
+# the repo defaults to ddev/ddev.
+#
+# GitHub's review:approved filter only works when a branch rule requires
+# approvals, so this checks each reviewer's latest non-comment review.
+
+set -o errexit -o pipefail
+
+case "${1:-}" in
+  -h|--help)
+    echo "Usage: gh approved [OWNER/REPO]   (default ddev/ddev)"
+    exit 0
+    ;;
+esac
+repo=${1:-ddev/ddev}
+
+# shellcheck disable=SC2016
+jq_filter='
+def latest_reviews:
+  [.reviews | map(select(.state != "COMMENTED")) | group_by(.author.login)[] | max_by(.submittedAt)];
+def check_state:
+  (.conclusion // "") as $c | (.state // "") as $s |
+  if ($c | IN("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE")) or ($s | IN("FAILURE", "ERROR")) then "fail"
+  elif ($c == "" and .status != null and .status != "COMPLETED") or ($s | IN("PENDING", "EXPECTED")) then "pending"
+  else "ok" end;
+.[]
+| (latest_reviews | map(select(.state == "APPROVED") | .author.login)) as $approvers
+| select($approvers | length > 0)
+| ([.statusCheckRollup[]? | {name: (.name // .context), s: check_state}]) as $checks
+| ([$checks[] | select(.s == "fail") | .name] | unique) as $failing
+| ([$checks[] | select(.s == "pending")] | length) as $pending
+| (if ($failing | length) > 0 then "FAILING: " + ($failing | join(", "))
+   elif $pending > 0 then "\($pending) pending"
+   elif ($checks | length) == 0 then "no checks"
+   else "passing" end) as $ci
+| "#\(.number)\t\(.author.login)\tapproved by \($approvers | join(","))\t\($ci)\t\(.title)\t\(.url)"
+'
+
+out=$(gh pr list -R "$repo" --state open --draft=false --limit 200 \
+  --json number,title,author,url,reviews,statusCheckRollup --jq "$jq_filter")
+
+if [ -z "$out" ]; then
+  echo "No approved open PRs in $repo"
+elif command -v column >/dev/null 2>&1; then
+  printf '%s\n' "$out" | column -t -s "$(printf '\t')"
+else
+  printf '%s\n' "$out"
+fi

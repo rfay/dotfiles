@@ -438,6 +438,20 @@ settings. The rule names the installed path on purpose: a copy elsewhere, or
 an edit in this checkout, gets no free pass. `bats tests/tb-read.bats` checks that shell
 syntax in arguments is never executed and that writes are refused.
 
+## Approved PRs: gh approved
+
+```bash
+gh approved                # open, non-draft approved PRs in ddev/ddev
+gh approved ddev/ddev-gui  # another repo
+```
+
+It prints each approved PR with its author, approvers, and a CI summary
+(passing, N pending, or the failing check names). GitHub's `review:approved`
+filter is empty in repos that don't require approvals, so `bin/gh-approved`
+checks each reviewer's latest non-comment review instead. `link.sh` links it
+into `~/bin` and adds the `gh approved` alias, since gh doesn't run scripts
+from PATH as subcommands.
+
 ## Multiple Claude Code logins
 
 Claude Code keeps its credentials, config, and history under `~/.claude` and

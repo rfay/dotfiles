@@ -12,7 +12,7 @@
 
 set -o errexit
 
-LINKITEMS=".gitconfig .gitconfig.linux .gitconfig-wsl2 .gitignore .oh-my-zsh .ssh/allowed_signers bin/cc-as.sh bin/cc-remote-control.sh bin/code-as.sh bin/brewlink_ddev.sh bin/relink_ddev.sh bin/switchcompose.sh bin/unlink_ddev.sh bin/wsl2setup.sh bin/git-ssh-sign"
+LINKITEMS=".gitconfig .gitconfig.linux .gitconfig-wsl2 .gitignore .oh-my-zsh .ssh/allowed_signers bin/cc-as.sh bin/cc-remote-control.sh bin/code-as.sh bin/brewlink_ddev.sh bin/relink_ddev.sh bin/switchcompose.sh bin/unlink_ddev.sh bin/wsl2setup.sh bin/git-ssh-sign bin/gh-approved"
 NOLINKITEMS=".bash_sshagent"
 
 # target (relative to $HOME) -> source (relative to this repo)
@@ -487,5 +487,19 @@ print(json.dumps(settings, indent=2))
 }
 
 merge_claude_permissions
+
+# gh only runs its own extensions, so bin/gh-approved needs an alias to be
+# usable as `gh approved`. gh keeps aliases in its own config file.
+register_gh_aliases() {
+  command -v gh >/dev/null 2>&1 || return 0
+  gh alias list 2>/dev/null | grep -q "^approved:" && return 0
+  if gh alias set --shell approved 'gh-approved "$@"' >/dev/null 2>&1; then
+    echo "Added the gh alias: gh approved"
+  else
+    echo "WARNING: could not add the gh alias 'approved'." >&2
+  fi
+}
+
+register_gh_aliases
 
 echo "Consider also adding $NOLINKITEMS"
