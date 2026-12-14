@@ -3,14 +3,30 @@
 #set -x
 set -o errexit
 
-BIN_DIR="$PWD/.gotmp/bin/$(go env GOHOSTOS)_$(go env GOHOSTARCH)"
+PLATFORM_DIR=".gotmp/bin/$(go env GOHOSTOS)_$(go env GOHOSTARCH)"
+BIN_DIR="$PWD/${PLATFORM_DIR}"
 # If this is executed in a ddev repo, link to that repo
-if [ -f ${BIN_DIR}/ddev ]; then
+if [ -f "${BIN_DIR}/ddev" ]; then
   echo "Linking to ddev in ${BIN_DIR}"
-  ln -sf ${BIN_DIR}/ddev ~/bin/ddev
-  ln -sf ${BIN_DIR}/ddev-hostname ~/bin/ddev-hostname
 else
-  echo "Linking to ddev in ~/workspace/ddev"
-  ln -sf "${HOME}/workspace/ddev/.gotmp/bin$(go env GOHOSTOS)_$(go env GOHOSTARCH)/ddev" ~/bin/ddev
-  ln -sf "${HOME}/workspace/ddev/.gotmp/bin$(go env GOHOSTOS)_$(go env GOHOSTARCH)/ddev-hostname" ~/bin/ddev-hostname
+  BIN_DIR="${HOME}/workspace/ddev/${PLATFORM_DIR}"
+  echo "Linking to ddev in ${BIN_DIR}"
 fi
+
+# The GUI app is DDEV.app on macOS; the ddev-gui beside it there is only a
+# single-arch build step. Elsewhere it's ddev-gui (ddev-gui.exe on Windows).
+case "$OSTYPE" in
+  darwin*) gui_items="DDEV.app" ;;
+  *) gui_items="ddev-gui ddev-gui.exe" ;;
+esac
+rm -f ~/bin/ddev-gui ~/bin/ddev-gui.exe ~/bin/DDEV.app
+
+# -n replaces an existing link to the DDEV.app directory instead of
+# creating a link inside it.
+for item in ddev ddev-hostname ${gui_items}; do
+  if [ -e "${BIN_DIR}/${item}" ]; then
+    ln -sfn "${BIN_DIR}/${item}" ~/bin/"${item}"
+  else
+    rm -f ~/bin/"${item}"
+  fi
+done
