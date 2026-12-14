@@ -15,9 +15,11 @@ fi
 
 # The GUI app is DDEV.app on macOS; the ddev-gui beside it there is only a
 # single-arch build step. Elsewhere it's ddev-gui (ddev-gui.exe on Windows).
+# Git Bash finds ddev-gui.exe when asked for ddev-gui, so name only the .exe.
 case "$OSTYPE" in
   darwin*) gui_items="DDEV.app" ;;
-  *) gui_items="ddev-gui ddev-gui.exe" ;;
+  msys | cygwin) gui_items="ddev-gui.exe" ;;
+  *) gui_items="ddev-gui" ;;
 esac
 rm -f ~/bin/ddev-gui ~/bin/ddev-gui.exe ~/bin/DDEV.app
 
