@@ -80,7 +80,8 @@ else changes.
 
 Most files in this repo (`.gitconfig`, `.oh-my-zsh`, the scripts in `bin/`,
 etc.) are plain symlinks into `$HOME` — safe, because nothing else on the
-machine expects to own those filenames.
+machine expects to own those filenames. A plain copy of one that matches the
+repo's file is replaced by the symlink; a copy that differs is left alone.
 
 `~/.bash_profile`, `~/.bashrc`, and `~/.zshrc` are different: a fresh OS
 install, package manager, or another tool may already have opinions about

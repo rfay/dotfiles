@@ -9,7 +9,8 @@ breaking a machine. When behavior changes, update `README.md` too.
 `./link.sh` does all setup and is safe to re-run. It:
 
 - Symlinks every item in `LINKITEMS` into `$HOME` (`.gitconfig`,
-  `.oh-my-zsh`, `bin/*`, ...). Anything already a symlink is skipped.
+  `.oh-my-zsh`, `bin/*`, ...). Anything already a symlink is skipped, and a
+  plain copy identical to the repo's file is replaced by the symlink.
 - Injects a marker block into the real `~/.bash_profile`, `~/.bashrc`, and
   `~/.zshrc` that sources `shell/bash_profile`, `shell/bashrc`, and
   `shell/zshrc`. Those three home files are regular files, not symlinks —

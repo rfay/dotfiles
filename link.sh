@@ -54,6 +54,11 @@ mkdir -p ~/bin ~/.ssh
 chmod 700 ~/.ssh
 set -x
 for item in $LINKITEMS; do
+  # A plain copy identical to the repo's would otherwise block the link and
+  # miss later edits; a copy that differs is left for the user to sort out.
+  if [ -f ~/$item ] && [ ! -L ~/$item ] && cmp -s ~/$item ${DIR}/$item; then
+    rm ~/$item
+  fi
   [ ! -L ~/$item ] && ln -s ${DIR}/$item ~/$item
 done
 set +x
