@@ -21,3 +21,4 @@
   `gh pr list -R OWNER/REPO --state open --draft=false --limit 200 --json number,title,author,url,reviews --jq '.[] | select([.reviews | map(select(.state != "COMMENTED")) | group_by(.author.login)[] | max_by(.submittedAt) | .state] | index("APPROVED")) | "#\(.number)\t\(.author.login)\t\(.title)\t\(.url)"'`
   The same applies to "changes requested" (match `CHANGES_REQUESTED`).
 @~/.agents/instructions/gopls.md
+@~/.agents/instructions/workplan.md

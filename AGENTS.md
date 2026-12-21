@@ -38,6 +38,12 @@ breaking a machine. When behavior changes, update `README.md` too.
   Code writes `settings.json` itself, so it is merged, never linked; rules and
   settings already there are kept, and a file that isn't valid JSON is left
   alone with a warning.
+- Merges the hooks in `claude/hooks.json` (the `bin/workplan-checkin` Stop
+  hook) into the same `settings.json` files, skipping a hook whose command
+  is already there.
+- Copies `claude/instructions/workplan.md` into a marker block in
+  `~/.codex/AGENTS.md` when `~/.codex` exists or `codex` is installed, since
+  Codex can't import files. Text outside the block is kept.
 
 **Edit files in the repo, never the linked or injected copies in `$HOME`.**
 When a setting has to differ per machine, prefer a `link.sh` step that writes

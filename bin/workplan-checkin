@@ -1,0 +1,61 @@
+#!/bin/bash
+#
+# Claude Code Stop hook: records "last active" for this session on its
+# rfay/workplan issue, so work can be found again from any machine.
+#
+# It does nothing unless the checkout names an issue with
+#   git config workplan.issue <number>
+# which claude/instructions/workplan.md tells agents to set. It keeps one
+# comment per session, edited in place, instead of a new comment per turn.
+# It runs in the background and never fails the session: Claude waits for
+# a Stop hook, and gh may be missing or not logged in.
+
+repo=${WORKPLAN_REPO:-rfay/workplan}
+input=$(cat)
+
+field() {
+  if command -v jq >/dev/null 2>&1; then
+    printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null
+  else
+    printf '%s' "$input" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1
+  fi
+}
+
+session_id=$(field session_id)
+cwd=$(field cwd)
+[ -n "$cwd" ] || cwd=$PWD
+[ -n "$session_id" ] || exit 0
+command -v gh >/dev/null 2>&1 || exit 0
+
+issue=$(git -C "$cwd" config --get workplan.issue 2>/dev/null) || exit 0
+issue=${issue##*#}
+case "$issue" in ''|*[!0-9]*) exit 0 ;; esac
+
+(
+  branch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)
+  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
+  head=$(git -C "$cwd" log -1 --format='%h %s' 2>/dev/null)
+  if [ -n "$CLAUDE_CODE_REMOTE_SESSION_ID" ]; then
+    where="https://claude.ai/code/session_${CLAUDE_CODE_REMOTE_SESSION_ID#cse_}"
+  else
+    where="local: \`claude --resume $session_id\` in \`${top:-$cwd}\`"
+  fi
+  marker="<!-- workplan-checkin:$session_id -->"
+  body="$marker
+**Last active** $(date -u '+%Y-%m-%d %H:%M UTC') · \`$(hostname)\` · claude
+- Checkout: \`${top:-$cwd}\` on \`${branch:-?}\`
+- Last commit: ${head:-none}
+- Session: $where
+
+<sub>Updated by the workplan-checkin Stop hook on each turn.</sub>"
+
+  id=$(gh api "repos/$repo/issues/$issue/comments?per_page=100" \
+    --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty" 2>/dev/null)
+  if [ -n "$id" ]; then
+    gh api -X PATCH "repos/$repo/issues/comments/$id" -f body="$body" >/dev/null 2>&1
+  else
+    gh api -X POST "repos/$repo/issues/$issue/comments" -f body="$body" >/dev/null 2>&1
+  fi
+) </dev/null >/dev/null 2>&1 &
+
+exit 0

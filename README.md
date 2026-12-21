@@ -558,6 +558,29 @@ keeps everything else. It needs `jq` or `python3`. To add a rule, put it in
 `claude/permissions.json` and re-run `link.sh`. Removing a rule from the repo
 doesn't remove it from `settings.json`; delete it there by hand.
 
+## Tracking agent work: rfay/workplan
+
+Claude and Codex sessions on every machine record their work in the private
+repo `rfay/workplan`, one issue per piece of work. That repo's `README.md`
+covers the labels and saved searches; these files here put the pieces on
+each machine:
+
+- `claude/instructions/workplan.md` is the check-in rule. `claude/CLAUDE.md`
+  imports it, and `link.sh` copies it into a marker block in
+  `~/.codex/AGENTS.md` when Codex is installed, because Codex can't import
+  files. Re-run `link.sh` after editing it.
+- `bin/workplan-checkin` is a Claude Code `Stop` hook. When a checkout has
+  `git config workplan.issue <number>`, it keeps one "last active" comment
+  per session on that issue: host, checkout, branch, last commit, and the
+  session link. It needs `gh` able to write `rfay/workplan`; without that it
+  does nothing.
+- `claude/hooks.json` registers the hook. `link.sh` merges it into each
+  config directory's `settings.json` the same way as `claude/permissions.json`.
+
+On a new machine, `git pull` and `./link.sh` apply all three. Run
+`gh auth login` where the hook should post from a local session; Claude cloud
+sessions use the session's own `gh` once `rfay/workplan` is attached.
+
 ## Prerequisites
 
 Consider installing:

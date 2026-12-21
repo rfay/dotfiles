@@ -12,7 +12,7 @@
 
 set -o errexit
 
-LINKITEMS=".gitconfig .gitconfig.linux .gitconfig-wsl2 .gitignore .oh-my-zsh .ssh/allowed_signers bin/cc-as.sh bin/cc-remote-control.sh bin/code-as.sh bin/brewlink_ddev.sh bin/relink_ddev.sh bin/switchcompose.sh bin/unlink_ddev.sh bin/wsl2setup.sh bin/git-ssh-sign bin/gh-approved"
+LINKITEMS=".gitconfig .gitconfig.linux .gitconfig-wsl2 .gitignore .oh-my-zsh .ssh/allowed_signers bin/cc-as.sh bin/cc-remote-control.sh bin/code-as.sh bin/brewlink_ddev.sh bin/relink_ddev.sh bin/switchcompose.sh bin/unlink_ddev.sh bin/wsl2setup.sh bin/git-ssh-sign bin/gh-approved bin/workplan-checkin"
 NOLINKITEMS=".bash_sshagent"
 
 # target (relative to $HOME) -> source (relative to this repo)
@@ -492,6 +492,86 @@ print(json.dumps(settings, indent=2))
 }
 
 merge_claude_permissions
+
+# Global Claude Code hooks, such as the workplan-checkin Stop hook. Merged
+# into settings.json like the permissions: a hook whose command is already
+# there for that event is skipped, and other hooks are kept.
+merge_claude_hooks() {
+  local config_dir target merged ok src="$DIR/claude/hooks.json"
+  if command -v jq >/dev/null 2>&1; then :
+  elif command -v python3 >/dev/null 2>&1; then :
+  else
+    echo "WARNING: neither jq nor python3 is installed; claude/hooks.json was not applied." >&2
+    return 0
+  fi
+  for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
+    config_dir=${config_dir%/}
+    [ -d "$config_dir" ] || continue
+    target="$config_dir/settings.json"
+    [ -e "$target" ] || echo '{}' > "$target"
+    ok=1
+    if command -v jq >/dev/null 2>&1; then
+      merged=$(jq --slurpfile add "$src" '
+        reduce ($add[0].hooks | to_entries[]) as $e (.;
+          reduce $e.value[] as $group (.;
+            if any(.hooks[$e.key][]?.hooks[]?; .command == $group.hooks[0].command)
+            then . else .hooks[$e.key] = ((.hooks[$e.key] // []) + [$group]) end))
+      ' "$target" 2>/dev/null) || ok=0
+    else
+      merged=$(python3 -c '
+import json, sys
+settings = json.load(open(sys.argv[1]))
+hooks = settings.setdefault("hooks", {})
+for event, groups in json.load(open(sys.argv[2]))["hooks"].items():
+    have = hooks.setdefault(event, [])
+    commands = [h.get("command") for g in have for h in g.get("hooks", [])]
+    have += [g for g in groups if g["hooks"][0]["command"] not in commands]
+print(json.dumps(settings, indent=2))
+' "$target" "$src" 2>/dev/null) || ok=0
+    fi
+    if [ "$ok" = 0 ] || [ -z "$merged" ]; then
+      echo "WARNING: could not update $target; is it valid JSON? Leaving it alone." >&2
+    elif [ "$merged" != "$(cat "$target")" ]; then
+      printf '%s\n' "$merged" > "$target"
+      echo "Added claude/hooks.json hooks to $target"
+    fi
+  done
+}
+
+merge_claude_hooks
+
+# Codex reads ~/.codex/AGENTS.md but can't import files the way
+# claude/CLAUDE.md does, so copy the shared agent instructions into a marker
+# block there. Re-run link.sh after editing them. Text outside the block is
+# kept, so Codex instructions written on this machine aren't lost.
+inject_codex_agents() {
+  local target="$HOME/.codex/AGENTS.md" block rest src
+  [ -d "$HOME/.codex" ] || command -v codex >/dev/null 2>&1 || return 0
+  mkdir -p "$HOME/.codex"
+  block="<!-- >>> rfay dotfiles: edit claude/instructions/ in the repo, then re-run link.sh >>> -->"
+  for src in "$DIR"/claude/instructions/workplan.md; do
+    block="$block
+$(cat "$src")
+"
+  done
+  block="$block
+<!-- <<< rfay dotfiles <<< -->"
+  rest=""
+  if [ -f "$target" ]; then
+    rest=$(awk '/^<!-- >>> rfay dotfiles/{skip=1} !skip{print} /^<!-- <<< rfay dotfiles <<< -->/{skip=0}' "$target")
+  fi
+  if [ -n "$rest" ]; then
+    block="$rest
+
+$block"
+  fi
+  if [ ! -f "$target" ] || [ "$block" != "$(cat "$target")" ]; then
+    printf '%s\n' "$block" > "$target"
+    echo "Updated the rfay dotfiles block in $target"
+  fi
+}
+
+inject_codex_agents
 
 # gh only runs its own extensions, so bin/gh-approved needs an alias to be
 # usable as `gh approved`. gh keeps aliases in its own config file.
