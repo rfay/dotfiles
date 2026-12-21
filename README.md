@@ -579,6 +579,9 @@ each machine:
   A session can also register itself with `workplan-checkin --register
   [issue]`, which writes in the foreground and reports the result; tell a
   session "register in workplan" and the check-in rule has it do that.
+  `workplan-checkin --done` ("mark this session done in workplan") marks it
+  ended, so it leaves the Active table before you archive it. The sweep
+  deletes session files with no activity for 14 days.
 - `claude/hooks.json` registers the hook. `link.sh` merges it into each
   config directory's `settings.json` the same way as `claude/permissions.json`,
   and sets `notify` in `~/.codex/config.toml` when `~/.codex` exists.

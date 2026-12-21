@@ -13,7 +13,9 @@
 # A session started before the hook was installed, or one asked to show up
 # right away, can run `workplan-checkin --register [issue]` itself: it finds
 # its own session id, optionally sets `git config workplan.issue`, writes in
-# the foreground and says whether it worked.
+# the foreground and says whether it worked. `workplan-checkin --done`
+# marks the session ended the same way, so it leaves the Active table
+# before it's archived.
 #
 # Each session is one file, sessions/<host>/<agent>-<id>.json, on the
 # `sessions` branch, written through the GitHub contents API. The daily
@@ -36,9 +38,11 @@ register=""
 if [ "${1:-}" = --codex ]; then
   agent=codex
   input=${2:-}
-elif [ "${1:-}" = --register ]; then
+elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
   agent=claude
   register=1
+  manual_event=SessionStart
+  [ "$1" = --done ] && manual_event=SessionEnd
   cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   sid=${CLAUDE_CODE_SESSION_ID:-}
   if [ -z "$sid" ]; then
@@ -51,11 +55,11 @@ elif [ "${1:-}" = --register ]; then
     echo "workplan-checkin: can't find this session's id (no CLAUDE_CODE_SESSION_ID or transcript)." >&2
     exit 1
   fi
-  if [ -n "${2:-}" ]; then
+  if [ "$manual_event" = SessionStart ] && [ -n "${2:-}" ]; then
     git config workplan.issue "${2##*#}" 2>/dev/null || { echo "workplan-checkin: not in a git checkout, so the issue wasn't set." >&2; }
   fi
   tr_path=$(ls "$cfg"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
-  input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"SessionStart","transcript_path":"%s"}' "$sid" "$PWD" "$tr_path")
+  input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","transcript_path":"%s"}' "$sid" "$PWD" "$manual_event" "$tr_path")
 else
   agent=claude
   input=$(cat)
@@ -211,7 +215,11 @@ EOF
   rm -f "$body"
   if [ -n "$register" ]; then
     if [ -n "${ok:-}" ]; then
-      echo "Registered $path on $repo branch $branch${issue:+ (issue #$issue)}."
+      if [ "$event" = SessionEnd ]; then
+        echo "Marked $path done on $repo branch $branch."
+      else
+        echo "Registered $path on $repo branch $branch${issue:+ (issue #$issue)}."
+      fi
     else
       echo "workplan-checkin: writing $path failed: $(printf '%s' "$out" | tr -d '\n' | cut -c1-300)" >&2
       return 1
