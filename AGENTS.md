@@ -38,9 +38,11 @@ breaking a machine. When behavior changes, update `README.md` too.
   Code writes `settings.json` itself, so it is merged, never linked; rules and
   settings already there are kept, and a file that isn't valid JSON is left
   alone with a warning.
-- Merges the hooks in `claude/hooks.json` (the `bin/workplan-checkin` Stop
-  hook) into the same `settings.json` files, skipping a hook whose command
-  is already there.
+- Merges the hooks in `claude/hooks.json` (`bin/workplan-checkin` on
+  SessionStart, Stop and SessionEnd) into the same `settings.json` files,
+  skipping a hook whose command is already there for that event.
+- Sets `notify` in `~/.codex/config.toml` to `bin/workplan-checkin --codex`,
+  unless something else already set it (then it warns).
 - Copies `claude/instructions/workplan.md` into a marker block in
   `~/.codex/AGENTS.md` when `~/.codex` exists or `codex` is installed, since
   Codex can't import files. Text outside the block is kept.

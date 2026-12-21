@@ -569,13 +569,33 @@ each machine:
   imports it, and `link.sh` copies it into a marker block in
   `~/.codex/AGENTS.md` when Codex is installed, because Codex can't import
   files. Re-run `link.sh` after editing it.
-- `bin/workplan-checkin` is a Claude Code `Stop` hook. When a checkout has
-  `git config workplan.issue <number>`, it keeps one "last active" comment
-  per session on that issue: host, checkout, branch, last commit, and the
-  session link. It needs `gh` able to write `rfay/workplan`; without that it
-  does nothing.
+- `bin/workplan-checkin` records every session, Claude or Codex, as one JSON
+  file on the `sessions` branch of `rfay/workplan`: account, client (web,
+  desktop, CLI), host, checkout, repo and branch, first prompt, start,
+  last-active and end times, and the link or command to resume it. The
+  sweep turns these into the Sessions table of the Today issue. It runs
+  as a Claude Code `SessionStart`, `Stop` and `SessionEnd` hook, and as
+  Codex's `notify` program; it writes at most every 5 minutes per session.
 - `claude/hooks.json` registers the hook. `link.sh` merges it into each
-  config directory's `settings.json` the same way as `claude/permissions.json`.
+  config directory's `settings.json` the same way as `claude/permissions.json`,
+  and sets `notify` in `~/.codex/config.toml` when `~/.codex` exists.
+
+The hook writes with `~/.config/workplan/token`, a fine-grained GitHub token
+that can write only `rfay/workplan`'s contents, kept in 1Password as
+`op://workplan/WORKPLAN_HOOK_TOKEN/credential`. Without it the hook falls back
+to `gh`, which works on a machine where you're logged in to `gh`, but not
+in Claude cloud sessions on the runners: their GitHub proxy refuses file
+writes. Put the token on each machine once:
+
+```bash
+mkdir -p ~/.config/workplan
+op read --account rfay --out-file ~/.config/workplan/token op://workplan/WORKPLAN_HOOK_TOKEN/credential
+chmod 600 ~/.config/workplan/token
+```
+
+If the account can't be detected on a machine (it can in Claude cloud
+sessions and the Claude app), set it in `~/.config/workplan/env`, for
+example `WORKPLAN_ACCOUNT=rfay@example.com`.
 
 On a new machine, `git pull` and `./link.sh` apply all three. Run
 `gh auth login` where the hook should post from a local session; Claude cloud

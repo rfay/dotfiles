@@ -573,6 +573,37 @@ $block"
 
 inject_codex_agents
 
+# Codex has no hooks, but runs its `notify` program after each turn, so
+# point that at bin/workplan-checkin. Top-level TOML keys must come before
+# any [table], so a new key goes at the top. A notify that something else
+# set is left alone with a warning, since Codex takes only one.
+set_codex_notify() {
+  local target="$HOME/.codex/config.toml" line
+  [ -d "$HOME/.codex" ] || return 0
+  line="notify = [\"$HOME/bin/workplan-checkin\", \"--codex\"]"
+  if [ -f "$target" ] && grep -q '^[[:space:]]*notify[[:space:]]*=' "$target"; then
+    grep -q 'workplan-checkin' "$target" && return 0
+    echo "WARNING: $target already sets notify; workplan-checkin was not added." >&2
+    echo "  Codex runs one notify program; to keep both, have yours call: $line" >&2
+    return 0
+  fi
+  if [ -f "$target" ]; then
+    { printf '%s\n\n' "$line"; cat "$target"; } > "$target.tmp" && cat "$target.tmp" > "$target" && rm -f "$target.tmp"
+  else
+    printf '%s\n' "$line" > "$target"
+  fi
+  echo "Set Codex's notify to workplan-checkin in $target"
+}
+
+set_codex_notify
+
+# workplan-checkin writes to rfay/workplan with this token. It isn't in the
+# repo; each machine reads it from 1Password once.
+if [ ! -s "${XDG_CONFIG_HOME:-$HOME/.config}/workplan/token" ]; then
+  echo "NOTE: no ${XDG_CONFIG_HOME:-$HOME/.config}/workplan/token, so sessions here are only" >&2
+  echo "  recorded in rfay/workplan when gh can write it. See README.md, \"Tracking agent work\"." >&2
+fi
+
 # gh only runs its own extensions, so bin/gh-approved needs an alias to be
 # usable as `gh approved`. gh keeps aliases in its own config file.
 register_gh_aliases() {

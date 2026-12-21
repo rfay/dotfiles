@@ -1,61 +1,185 @@
 #!/bin/bash
 #
-# Claude Code Stop hook: records "last active" for this session on its
-# rfay/workplan issue, so work can be found again from any machine.
+# Records each Claude Code and Codex session in rfay/workplan, so rfay can
+# see which account, machine and checkout every session is on, when it
+# started, when it was last active, and how to get back to it.
 #
-# It does nothing unless the checkout names an issue with
-#   git config workplan.issue <number>
-# which claude/instructions/workplan.md tells agents to set. It keeps one
-# comment per session, edited in place, instead of a new comment per turn.
-# It runs in the background and never fails the session: Claude waits for
-# a Stop hook, and gh may be missing or not logged in.
+#   Claude Code: SessionStart, Stop and SessionEnd hook (JSON on stdin),
+#                registered by link.sh from claude/hooks.json.
+#   Codex:       `notify` program in ~/.codex/config.toml, which link.sh
+#                sets to `workplan-checkin --codex`; Codex appends a JSON
+#                argument after each turn.
+#
+# Each session is one file, sessions/<host>/<agent>-<id>.json, on the
+# `sessions` branch, written through the GitHub contents API. The daily
+# sweep turns those files into the Sessions table of the Today issue.
+#
+# Auth: ~/.config/workplan/token (a fine-grained token that can write only
+# rfay/workplan's contents), else `gh`. ~/.config/workplan/env can set
+# WORKPLAN_ACCOUNT to name the account when it can't be detected.
+#
+# It writes at most once every WORKPLAN_THROTTLE_MIN minutes per session
+# (default 5) on Stop, runs in the background, and never fails the session.
 
 repo=${WORKPLAN_REPO:-rfay/workplan}
-input=$(cat)
+branch=${WORKPLAN_BRANCH:-sessions}
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/workplan
+# shellcheck disable=SC1091
+[ -f "$conf/env" ] && . "$conf/env"
 
+if [ "${1:-}" = --codex ]; then
+  agent=codex
+  input=${2:-}
+else
+  agent=claude
+  input=$(cat)
+fi
+
+has_jq() { command -v jq >/dev/null 2>&1; }
+
+# field KEY: a top-level string from the hook's JSON input.
 field() {
-  if command -v jq >/dev/null 2>&1; then
-    printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null
+  if has_jq; then
+    printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty | strings' 2>/dev/null
   else
-    printf '%s' "$input" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1
+    printf '%s' "$input" | tr -d '\n' | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
   fi
 }
 
-session_id=$(field session_id)
-cwd=$(field cwd)
+if [ "$agent" = codex ]; then
+  [ "$(field type)" = agent-turn-complete ] || exit 0
+  event=Stop
+  id=$(field thread-id)
+  cwd=$(field cwd)
+else
+  event=$(field hook_event_name)
+  id=$(field session_id)
+  cwd=$(field cwd)
+  transcript=$(field transcript_path)
+fi
+[ -n "$id" ] || exit 0
 [ -n "$cwd" ] || cwd=$PWD
-[ -n "$session_id" ] || exit 0
-command -v gh >/dev/null 2>&1 || exit 0
 
-issue=$(git -C "$cwd" config --get workplan.issue 2>/dev/null) || exit 0
-issue=${issue##*#}
-case "$issue" in ''|*[!0-9]*) exit 0 ;; esac
+token=""
+[ -r "$conf/token" ] && token=$(tr -d ' \r\n' < "$conf/token")
+if [ -z "$token" ] && ! command -v gh >/dev/null 2>&1; then exit 0; fi
 
+state="${TMPDIR:-/tmp}/workplan-checkin"
+mkdir -p "$state" 2>/dev/null
+stamp="$state/$agent-$id"
+if [ "$event" = Stop ] && [ -f "$stamp" ] && \
+   [ -z "$(find "$stamp" -mmin +"${WORKPLAN_THROTTLE_MIN:-5}" 2>/dev/null)" ]; then
+  exit 0
+fi
+touch "$stamp" 2>/dev/null
+
+# Everything below talks to GitHub, so it runs detached: Claude waits for
+# a hook to exit, and Codex for its notify program.
 (
-  branch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)
+  api() { # METHOD PATH [BODY_FILE]
+    if [ -n "$token" ]; then
+      curl -sS -m 20 -X "$1" -H "Authorization: Bearer $token" \
+        -H "Accept: application/vnd.github+json" \
+        ${3:+--data-binary "@$3"} "https://api.github.com/$2"
+    else
+      gh api -X "$1" "$2" ${3:+--input "$3"}
+    fi
+  }
+  esc() { # JSON string body
+    printf '%s' "$1" | tr '\t\r\n' '   ' | tr -d '\000-\010\013\014\016-\037' |
+      sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+  }
+  get() { # KEY: a string value from our own one-key-per-line file
+    printf '%s\n' "$old" | sed -n "s/^  \"$1\": \"\(.*\)\",\{0,1\}$/\1/p" | head -1 |
+      sed -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+  }
+
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  host=$(hostname 2>/dev/null || uname -n)
+  host=${host%%.*}
   top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
-  head=$(git -C "$cwd" log -1 --format='%h %s' 2>/dev/null)
-  if [ -n "$CLAUDE_CODE_REMOTE_SESSION_ID" ]; then
-    where="https://claude.ai/code/session_${CLAUDE_CODE_REMOTE_SESSION_ID#cse_}"
-  else
-    where="local: \`claude --resume $session_id\` in \`${top:-$cwd}\`"
-  fi
-  marker="<!-- workplan-checkin:$session_id -->"
-  body="$marker
-**Last active** $(date -u '+%Y-%m-%d %H:%M UTC') · \`$(hostname)\` · claude
-- Checkout: \`${top:-$cwd}\` on \`${branch:-?}\`
-- Last commit: ${head:-none}
-- Session: $where
+  gitbranch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)
+  origin=$(git -C "$cwd" remote get-url origin 2>/dev/null)
+  slug=$(printf '%s' "$origin" | sed -n 's#.*github\.com[:/]\(.*\)$#\1#p' | sed 's#\.git$##')
+  issue=$(git -C "$cwd" config --get workplan.issue 2>/dev/null)
+  issue=${issue##*#}
 
-<sub>Updated by the workplan-checkin Stop hook on each turn.</sub>"
-
-  id=$(gh api "repos/$repo/issues/$issue/comments?per_page=100" \
-    --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty" 2>/dev/null)
-  if [ -n "$id" ]; then
-    gh api -X PATCH "repos/$repo/issues/comments/$id" -f body="$body" >/dev/null 2>&1
+  if [ "$agent" = claude ]; then
+    account=${WORKPLAN_ACCOUNT:-$CCR_SESSION_ACCOUNT_EMAIL}
+    if [ -z "$account" ]; then
+      cj=${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}
+      cj=${cj:-$HOME/.claude.json}
+      account=$(sed -n 's/.*"emailAddress"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cj" 2>/dev/null | head -1)
+    fi
+    client=${CLAUDE_RUNNER_CLIENT_PLATFORM:-${CLAUDE_CODE_ENTRYPOINT:-cli}}
+    if [ -n "$CLAUDE_CODE_REMOTE_SESSION_ID" ]; then
+      link="https://claude.ai/code/session_${CLAUDE_CODE_REMOTE_SESSION_ID#cse_}"
+      kind=runner
+    else
+      link="claude --resume $id"
+      kind=local
+    fi
+    task=""
+    if [ -f "$transcript" ] && has_jq; then
+      task=$(jq -r 'select(.type == "user") | .message.content
+        | if type == "string" then . else (map(select(.type == "text") | .text) | join(" ")) end' \
+        "$transcript" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v '^[[:space:]]*<' | head -1 | cut -c1-200)
+    fi
   else
-    gh api -X POST "repos/$repo/issues/$issue/comments" -f body="$body" >/dev/null 2>&1
+    account=${WORKPLAN_CODEX_ACCOUNT:-codex}
+    client=codex
+    link="codex resume $id"
+    kind=local
+    task=""
+    if has_jq; then
+      task=$(printf '%s' "$input" | jq -r '.["input-messages"][0] // empty' 2>/dev/null | head -1 | cut -c1-200)
+    fi
   fi
+
+  path="sessions/$host/$agent-$id.json"
+  body=$(mktemp 2>/dev/null || echo "$state/body.$$")
+  for attempt in 1 2; do
+    resp=$(api GET "repos/$repo/contents/$path?ref=$branch" 2>/dev/null | tr -d '\n')
+    sha=$(printf '%s' "$resp" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p')
+    old=""
+    if [ -n "$sha" ]; then
+      old=$(printf '%s' "$resp" | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
+        sed 's/\\n//g' | base64 --decode 2>/dev/null)
+    fi
+    started=$(get started); started=${started:-$now}
+    oldtask=$(get task); [ -n "$oldtask" ] && task=$oldtask
+    ended=$(get ended); [ "$event" = SessionEnd ] && ended=$now
+    [ "$event" = SessionStart ] && ended=""
+
+    content=$(cat <<EOF
+{
+  "agent": "$agent",
+  "session_id": "$(esc "$id")",
+  "account": "$(esc "$account")",
+  "client": "$(esc "$client")",
+  "kind": "$kind",
+  "host": "$(esc "$host")",
+  "os": "$(uname -s)",
+  "cwd": "$(esc "${top:-$cwd}")",
+  "repo": "$(esc "$slug")",
+  "branch": "$(esc "$gitbranch")",
+  "issue": "$(esc "$issue")",
+  "task": "$(esc "$task")",
+  "link": "$(esc "$link")",
+  "started": "$started",
+  "last_active": "$now",
+  "ended": "$ended"
+}
+EOF
+)
+    b64=$(printf '%s\n' "$content" | base64 | tr -d '\n')
+    printf '{"message":"%s","branch":"%s","content":"%s"%s}' \
+      "$(esc "$agent $host ${slug:-${top:-$cwd}}")" "$branch" "$b64" "${sha:+,\"sha\":\"$sha\"}" > "$body"
+    out=$(api PUT "repos/$repo/contents/$path" "$body" 2>/dev/null)
+    case "$out" in *'"commit"'*) break ;; esac
+    sleep 2
+  done
+  rm -f "$body"
 ) </dev/null >/dev/null 2>&1 &
 
 exit 0

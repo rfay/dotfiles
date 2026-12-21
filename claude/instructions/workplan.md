@@ -5,8 +5,14 @@ and tracks them in the private repo `rfay/workplan`: one open issue per piece
 of work. Keep that issue current so rfay can find the work again. Its
 `AGENTS.md` has the details; this is the short form.
 
-Check in for any task that changes files, makes a branch or PR, or will
-outlast this reply. Skip it for questions, lookups, and work on
+Every session is recorded automatically: the `workplan-checkin` hook (a
+Claude Code hook, Codex's `notify`) writes its account, host, checkout,
+branch, first prompt, start and last-active times and resume link to the
+`sessions` branch. You don't need to do anything for that.
+
+What the hook can't know is what the work is and whether rfay has to act.
+So for any task that changes files, makes a branch or PR, or will outlast
+this reply, also keep an issue. Skip it for questions, lookups, and work on
 `rfay/workplan` itself.
 
 ## Access
@@ -27,7 +33,7 @@ outlast this reply. Skip it for questions, lookups, and work on
    `status:running`, `agent:claude` or `agent:codex`, and `host:<hostname>`
    (from `hostname`; GitHub creates the label if it's new).
 3. In each checkout you work in, run `git config workplan.issue <number>`,
-   so the Claude `Stop` hook can record the session on the issue.
+   so the hook links this session to the issue.
 
 ## When you hand back
 
