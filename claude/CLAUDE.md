@@ -9,6 +9,7 @@
   - On a network error, tell me and run the same command again as a new call. Never write a retry loop.
 - Commit signing rarely matters, because most of my PRs are squash-merged on GitHub. If a commit fails because it can't be signed (1Password missing, locked or not answering), commit again with `git -c commit.gpgsign=false commit ...` without asking, and mention it. Ask first only where the repo's own instructions require signed commits.
 - When you need a temporary directory, use ~/tmp
+- Show me times in Mountain time (`America/Denver`, labeled MST or MDT), not UTC. Keep stored data, logs and anything other people read in whatever zone they already use.
 - Avoid the word "Comprehensive". It just shows AI writing.
 - Avoid saying "works perfectly".
 - Avoid saying "You're absolutely right"
