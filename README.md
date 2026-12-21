@@ -589,8 +589,17 @@ writes. Put the token on each machine once:
 
 ```bash
 mkdir -p ~/.config/workplan
-op read --account rfay --out-file ~/.config/workplan/token op://workplan/WORKPLAN_HOOK_TOKEN/credential
+op read --account <account> --out-file ~/.config/workplan/token op://workplan/WORKPLAN_HOOK_TOKEN/credential
 chmod 600 ~/.config/workplan/token
+```
+
+`<account>` is the 1Password account that holds the `workplan` vault, as
+`op account list` shows it (its shorthand, or its user ID when it has no
+shorthand). On a machine without `op`, read the token on one that has it
+and pipe it over ssh:
+
+```bash
+op read --account <account> op://workplan/WORKPLAN_HOOK_TOKEN/credential | ssh <host> 'umask 077; mkdir -p ~/.config/workplan; cat > ~/.config/workplan/token'
 ```
 
 If the account can't be detected on a machine (it can in Claude cloud
