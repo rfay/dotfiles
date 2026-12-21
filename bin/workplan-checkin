@@ -46,9 +46,23 @@ elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
   cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   sid=${CLAUDE_CODE_SESSION_ID:-}
   if [ -z "$sid" ]; then
-    # Claude keeps each project's transcripts under its path with / and .
-    # turned into -; the newest one is this session's.
-    newest=$(ls -t "$cfg/projects/$(pwd | sed 's#[/.]#-#g')"/*.jsonl 2>/dev/null | head -1)
+    # Claude keeps transcripts in projects/<start dir with every character
+    # but letters and digits turned into ->/<session id>.jsonl. The session
+    # may have cd'd below its start dir, so try each parent too; the
+    # newest transcript there is this session's, since it's writing now.
+    d=$PWD newest=""
+    while [ -n "$d" ]; do
+      newest=$(ls -t "$cfg/projects/$(printf '%s' "$d" | sed 's/[^a-zA-Z0-9]/-/g')"/*.jsonl 2>/dev/null | head -1)
+      [ -n "$newest" ] && break
+      [ "$d" = / ] && break
+      d=$(dirname "$d")
+    done
+    if [ -z "$newest" ]; then
+      # Last resort: the newest transcript on this machine, written in the
+      # last 2 minutes. Another busy session could be newer, so say so.
+      newest=$(find "$cfg/projects" -name '*.jsonl' -mmin -2 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
+      [ -n "$newest" ] && echo "workplan-checkin: guessed this session from the newest transcript, $newest" >&2
+    fi
     sid=$(basename "${newest:-}" .jsonl)
   fi
   if [ -z "$sid" ]; then
