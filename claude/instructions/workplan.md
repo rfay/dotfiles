@@ -10,6 +10,11 @@ Claude Code hook, Codex's `notify`) writes its account, host, checkout,
 branch, first prompt, start and last-active times and resume link to the
 `sessions` branch. You don't need to do anything for that.
 
+When rfay asks you to register or track this session in workplan, run
+`~/bin/workplan-checkin --register [issue number]` in the checkout you're
+working in and report what it prints. That's for sessions that started
+before the hook was installed, or to show up right away.
+
 What the hook can't know is what the work is and whether rfay has to act.
 So for any task that changes files, makes a branch or PR, or will outlast
 this reply, also keep an issue. Skip it for questions, lookups, and work on

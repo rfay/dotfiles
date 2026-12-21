@@ -576,6 +576,9 @@ each machine:
   sweep turns these into the Sessions table of the Today issue. It runs
   as a Claude Code `SessionStart`, `Stop` and `SessionEnd` hook, and as
   Codex's `notify` program; it writes at most every 5 minutes per session.
+  A session can also register itself with `workplan-checkin --register
+  [issue]`, which writes in the foreground and reports the result; tell a
+  session "register in workplan" and the check-in rule has it do that.
 - `claude/hooks.json` registers the hook. `link.sh` merges it into each
   config directory's `settings.json` the same way as `claude/permissions.json`,
   and sets `notify` in `~/.codex/config.toml` when `~/.codex` exists.

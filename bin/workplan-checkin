@@ -10,6 +10,11 @@
 #                sets to `workplan-checkin --codex`; Codex appends a JSON
 #                argument after each turn.
 #
+# A session started before the hook was installed, or one asked to show up
+# right away, can run `workplan-checkin --register [issue]` itself: it finds
+# its own session id, optionally sets `git config workplan.issue`, writes in
+# the foreground and says whether it worked.
+#
 # Each session is one file, sessions/<host>/<agent>-<id>.json, on the
 # `sessions` branch, written through the GitHub contents API. The daily
 # sweep turns those files into the Sessions table of the Today issue.
@@ -27,9 +32,30 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/workplan
 # shellcheck disable=SC1091
 [ -f "$conf/env" ] && . "$conf/env"
 
+register=""
 if [ "${1:-}" = --codex ]; then
   agent=codex
   input=${2:-}
+elif [ "${1:-}" = --register ]; then
+  agent=claude
+  register=1
+  cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  sid=${CLAUDE_CODE_SESSION_ID:-}
+  if [ -z "$sid" ]; then
+    # Claude keeps each project's transcripts under its path with / and .
+    # turned into -; the newest one is this session's.
+    newest=$(ls -t "$cfg/projects/$(pwd | sed 's#[/.]#-#g')"/*.jsonl 2>/dev/null | head -1)
+    sid=$(basename "${newest:-}" .jsonl)
+  fi
+  if [ -z "$sid" ]; then
+    echo "workplan-checkin: can't find this session's id (no CLAUDE_CODE_SESSION_ID or transcript)." >&2
+    exit 1
+  fi
+  if [ -n "${2:-}" ]; then
+    git config workplan.issue "${2##*#}" 2>/dev/null || { echo "workplan-checkin: not in a git checkout, so the issue wasn't set." >&2; }
+  fi
+  tr_path=$(ls "$cfg"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
+  input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"SessionStart","transcript_path":"%s"}' "$sid" "$PWD" "$tr_path")
 else
   agent=claude
   input=$(cat)
@@ -62,7 +88,10 @@ fi
 
 token=""
 [ -r "$conf/token" ] && token=$(tr -d ' \r\n' < "$conf/token")
-if [ -z "$token" ] && ! command -v gh >/dev/null 2>&1; then exit 0; fi
+if [ -z "$token" ] && ! command -v gh >/dev/null 2>&1; then
+  [ -n "$register" ] && echo "workplan-checkin: no ~/.config/workplan/token and no gh, so nothing can be written." >&2
+  exit 0
+fi
 
 state="${TMPDIR:-/tmp}/workplan-checkin"
 mkdir -p "$state" 2>/dev/null
@@ -73,9 +102,9 @@ if [ "$event" = Stop ] && [ -f "$stamp" ] && \
 fi
 touch "$stamp" 2>/dev/null
 
-# Everything below talks to GitHub, so it runs detached: Claude waits for
-# a hook to exit, and Codex for its notify program.
-(
+# Everything below talks to GitHub, so it runs detached (Claude waits for
+# a hook to exit, and Codex for its notify program), except for --register.
+write_session() {
   api() { # METHOD PATH [BODY_FILE]
     if [ -n "$token" ]; then
       curl -sS -m 20 -X "$1" -H "Authorization: Bearer $token" \
@@ -176,10 +205,23 @@ EOF
     printf '{"message":"%s","branch":"%s","content":"%s"%s}' \
       "$(esc "$agent $host ${slug:-${top:-$cwd}}")" "$branch" "$b64" "${sha:+,\"sha\":\"$sha\"}" > "$body"
     out=$(api PUT "repos/$repo/contents/$path" "$body" 2>/dev/null)
-    case "$out" in *'"commit"'*) break ;; esac
+    case "$out" in *'"commit"'*) ok=1; break ;; esac
     sleep 2
   done
   rm -f "$body"
-) </dev/null >/dev/null 2>&1 &
+  if [ -n "$register" ]; then
+    if [ -n "${ok:-}" ]; then
+      echo "Registered $path on $repo branch $branch${issue:+ (issue #$issue)}."
+    else
+      echo "workplan-checkin: writing $path failed: $(printf '%s' "$out" | tr -d '\n' | cut -c1-300)" >&2
+      return 1
+    fi
+  fi
+}
 
+if [ -n "$register" ]; then
+  write_session
+  exit $?
+fi
+write_session </dev/null >/dev/null 2>&1 &
 exit 0
