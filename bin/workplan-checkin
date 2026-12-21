@@ -25,8 +25,9 @@
 # rfay/workplan's contents), else `gh`. ~/.config/workplan/env can set
 # WORKPLAN_ACCOUNT to name the account when it can't be detected.
 #
-# It writes at most once every WORKPLAN_THROTTLE_MIN minutes per session
-# (default 5) on Stop, runs in the background, and never fails the session.
+# On Stop it writes at most once every WORKPLAN_THROTTLE_MIN minutes per
+# session (default 5), except that the first Stop after a SessionStart always
+# writes. It runs in the background, and never fails the session.
 
 repo=${WORKPLAN_REPO:-rfay/workplan}
 branch=${WORKPLAN_BRANCH:-sessions}
@@ -118,7 +119,13 @@ if [ "$event" = Stop ] && [ -f "$stamp" ] && \
    [ -z "$(find "$stamp" -mmin +"${WORKPLAN_THROTTLE_MIN:-5}" 2>/dev/null)" ]; then
   exit 0
 fi
-touch "$stamp" 2>/dev/null
+# There's no prompt yet at SessionStart, new or resumed, so clear the stamp:
+# the first Stop after it must write, to record the task.
+if [ "$agent" = claude ] && [ "$event" = SessionStart ]; then
+  rm -f "$stamp" 2>/dev/null
+else
+  touch "$stamp" 2>/dev/null
+fi
 
 # Everything below talks to GitHub, so it runs detached (Claude waits for
 # a hook to exit, and Codex for its notify program), except for --register.
@@ -146,7 +153,12 @@ write_session() {
   host=${host%%.*}
   top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
   gitbranch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)
-  origin=$(git -C "$cwd" remote get-url origin 2>/dev/null)
+  # Without origin or upstream, use a remote only if it's the only one:
+  # any other pick could be some contributor's fork.
+  origin=$(git -C "$cwd" remote get-url origin 2>/dev/null ||
+    git -C "$cwd" remote get-url upstream 2>/dev/null ||
+    { r=$(git -C "$cwd" remote 2>/dev/null) && [ "$(printf '%s\n' "$r" | wc -l)" -eq 1 ] &&
+      git -C "$cwd" remote get-url "$r" 2>/dev/null; })
   slug=$(printf '%s' "$origin" | sed -n 's#.*github\.com[:/]\(.*\)$#\1#p' | sed 's#\.git$##')
   issue=$(git -C "$cwd" config --get workplan.issue 2>/dev/null)
   issue=${issue##*#}
