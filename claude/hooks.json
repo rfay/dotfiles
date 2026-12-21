@@ -3,21 +3,42 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "~/bin/workplan-checkin", "timeout": 30 }
+          {
+            "type": "command",
+            "command": "~/bin/workplan-checkin",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/bin/dotfiles-update --background --if-older 60",
+            "timeout": 10
+          }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "~/bin/workplan-checkin", "timeout": 30 }
+          {
+            "type": "command",
+            "command": "~/bin/workplan-checkin",
+            "timeout": 30
+          }
         ]
       }
     ],
     "SessionEnd": [
       {
         "hooks": [
-          { "type": "command", "command": "~/bin/workplan-checkin", "timeout": 30 }
+          {
+            "type": "command",
+            "command": "~/bin/workplan-checkin",
+            "timeout": 30
+          }
         ]
       }
     ]

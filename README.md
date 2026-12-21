@@ -558,6 +558,19 @@ keeps everything else. It needs `jq` or `python3`. To add a rule, put it in
 `claude/permissions.json` and re-run `link.sh`. Removing a rule from the repo
 doesn't remove it from `settings.json`; delete it there by hand.
 
+## Keeping machines current: dotfiles-update
+
+`bin/dotfiles-update` fast-forwards this checkout to `origin/main` and re-runs
+`link.sh` when that brought in anything. Claude Code runs it in the
+background at the start of every session, at most once an hour (from
+`claude/hooks.json`), so any machine where you start sessions keeps up on
+its own. Run it by hand to update now; it prints what it did, and the
+background runs log to `~/.cache/dotfiles-update.log`.
+
+It only fast-forwards: it does nothing when the checkout isn't on `main`,
+has uncommitted changes to tracked files, or has commits `origin/main`
+lacks. Sort those out by hand.
+
 ## Tracking agent work: rfay/workplan
 
 Claude and Codex sessions on every machine record their work in the private

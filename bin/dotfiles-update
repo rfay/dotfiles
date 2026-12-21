@@ -1,0 +1,81 @@
+#!/bin/bash
+#
+# Fast-forwards this dotfiles checkout to origin/main and re-runs link.sh
+# when that brought in anything, so every machine keeps up without a manual
+# pull. claude/hooks.json runs it on each Claude Code SessionStart as
+#   dotfiles-update --background --if-older 60
+# and it can be run by hand any time.
+#
+# It never merges, rebases or discards anything: it does nothing when the
+# checkout isn't on main, has uncommitted changes to tracked files, or has
+# commits origin/main doesn't. Output goes to ~/.cache/dotfiles-update.log.
+#
+#   --background      detach and return at once (for hooks)
+#   --if-older MIN    skip if the last run was less than MIN minutes ago
+#   DOTFILES_UPDATE_DRY=1  report instead of running link.sh
+
+background="" if_older=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --background) background=1 ;;
+    --if-older) if_older=$2; shift ;;
+    *) echo "usage: dotfiles-update [--background] [--if-older MINUTES]" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# Resolve ~/bin/dotfiles-update back to the checkout it links into.
+f=$0
+while [ -L "$f" ]; do
+  l=$(readlink "$f")
+  case "$l" in /*) f=$l ;; *) f=$(dirname "$f")/$l ;; esac
+done
+DIR=$(cd "$(dirname "$f")/.." && pwd)
+
+cache="$HOME/.cache"
+mkdir -p "$cache"
+log="$cache/dotfiles-update.log"
+stamp="$cache/dotfiles-update.stamp"
+
+if [ -n "$if_older" ] && [ -f "$stamp" ] && \
+   [ -z "$(find "$stamp" -mmin +"$if_older" 2>/dev/null)" ]; then
+  exit 0
+fi
+touch "$stamp"
+
+update() {
+  echo "== $(date -u '+%Y-%m-%d %H:%M:%SZ') $(hostname) $DIR"
+  # A Claude session's environment points git and Claude at per-session
+  # config; link.sh must see this machine's own.
+  unset GIT_CONFIG_GLOBAL CLAUDE_CONFIG_DIR
+  export GIT_TERMINAL_PROMPT=0
+  export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=15"
+
+  if [ "$(git -C "$DIR" rev-parse --abbrev-ref HEAD 2>/dev/null)" != main ]; then
+    echo "not on main; skipping"; return 0
+  fi
+  if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
+    echo "uncommitted changes; skipping"; return 0
+  fi
+  git -C "$DIR" fetch -q origin main || { echo "fetch failed"; return 1; }
+  before=$(git -C "$DIR" rev-parse HEAD)
+  if [ "$before" = "$(git -C "$DIR" rev-parse FETCH_HEAD)" ]; then
+    echo "up to date at ${before:0:7}"; return 0
+  fi
+  if ! git -C "$DIR" merge -q --ff-only FETCH_HEAD; then
+    echo "local commits origin/main doesn't have; skipping"; return 0
+  fi
+  echo "updated ${before:0:7} -> $(git -C "$DIR" rev-parse --short HEAD):"
+  git -C "$DIR" log --oneline "$before..HEAD"
+  if [ "${DOTFILES_UPDATE_DRY:-}" = 1 ]; then
+    echo "would run link.sh"
+  else
+    "$DIR/link.sh" 2>&1 | grep -v '^+ '
+  fi
+}
+
+if [ -n "$background" ]; then
+  update </dev/null >>"$log" 2>&1 &
+  exit 0
+fi
+update 2>&1 | tee -a "$log"

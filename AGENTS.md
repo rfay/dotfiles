@@ -47,6 +47,12 @@ breaking a machine. When behavior changes, update `README.md` too.
   `~/.codex/AGENTS.md` when `~/.codex` exists or `codex` is installed, since
   Codex can't import files. Text outside the block is kept.
 
+Machines update themselves: `bin/dotfiles-update`, run on each Claude Code
+SessionStart (at most hourly), fast-forwards `main` and re-runs `link.sh`.
+So whatever is pushed to `main` reaches every machine within about an hour
+of its next session, and `link.sh` must stay safe to run unattended: no
+prompts, no `sudo`, nothing that waits for input.
+
 **Edit files in the repo, never the linked or injected copies in `$HOME`.**
 When a setting has to differ per machine, prefer a `link.sh` step that writes
 it over asking the user to do it by hand.
