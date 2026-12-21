@@ -34,7 +34,7 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/workplan
 # shellcheck disable=SC1091
 [ -f "$conf/env" ] && . "$conf/env"
 
-register=""
+register="" manual_event=""
 if [ "${1:-}" = --codex ]; then
   agent=codex
   input=${2:-}
@@ -45,7 +45,10 @@ elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
   [ "$1" = --done ] && manual_event=SessionEnd
   cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   sid=${CLAUDE_CODE_SESSION_ID:-}
-  if [ -z "$sid" ]; then
+  if [ -z "$sid" ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
+    agent=codex
+    sid=$CODEX_THREAD_ID
+  elif [ -z "$sid" ]; then
     # Claude keeps transcripts in projects/<start dir with every character
     # but letters and digits turned into ->/<session id>.jsonl. The session
     # may have cd'd below its start dir, so try each parent too; the
@@ -57,23 +60,19 @@ elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
       [ "$d" = / ] && break
       d=$(dirname "$d")
     done
-    if [ -z "$newest" ]; then
-      # Last resort: the newest transcript on this machine, written in the
-      # last 2 minutes. Another busy session could be newer, so say so.
-      newest=$(find "$cfg/projects" -name '*.jsonl' -mmin -2 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
-      [ -n "$newest" ] && echo "workplan-checkin: guessed this session from the newest transcript, $newest" >&2
-    fi
-    sid=$(basename "${newest:-}" .jsonl)
+    [ -n "$newest" ] && sid=$(basename "$newest" .jsonl)
   fi
-  if [ -z "$sid" ]; then
-    echo "workplan-checkin: can't find this session's id (no CLAUDE_CODE_SESSION_ID or transcript)." >&2
+  # Never guess: a wrong id reports success and records a bogus session.
+  if ! printf '%s' "$sid" | grep -Eq '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'; then
+    echo "workplan-checkin: can't find this session's id (no CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or transcript)." >&2
     exit 1
   fi
   if [ "$manual_event" = SessionStart ] && [ -n "${2:-}" ]; then
     git config workplan.issue "${2##*#}" 2>/dev/null || { echo "workplan-checkin: not in a git checkout, so the issue wasn't set." >&2; }
   fi
   tr_path=$(ls "$cfg"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
-  input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","transcript_path":"%s"}' "$sid" "$PWD" "$manual_event" "$tr_path")
+  # Has the keys of both a Claude hook's input and a Codex notification.
+  input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","transcript_path":"%s","type":"agent-turn-complete","thread-id":"%s"}' "$sid" "$PWD" "$manual_event" "$tr_path" "$sid")
 else
   agent=claude
   input=$(cat)
@@ -92,9 +91,10 @@ field() {
 
 if [ "$agent" = codex ]; then
   [ "$(field type)" = agent-turn-complete ] || exit 0
-  event=Stop
+  event=${manual_event:-Stop}
   id=$(field thread-id)
   cwd=$(field cwd)
+  transcript=$(find "${CODEX_HOME:-$HOME/.codex}/sessions" -name "rollout-*$id.jsonl" 2>/dev/null | head -1)
 else
   event=$(field hook_event_name)
   id=$(field session_id)
@@ -170,7 +170,8 @@ write_session() {
     if [ -f "$transcript" ] && has_jq; then
       task=$(jq -r 'select(.type == "user") | .message.content
         | if type == "string" then . else (map(select(.type == "text") | .text) | join(" ")) end' \
-        "$transcript" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v '^[[:space:]]*<' | head -1 | cut -c1-200)
+        "$transcript" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v '^[[:space:]]*<' |
+        grep -v '^This session is being continued from' | head -1 | cut -c1-200)
     fi
   else
     account=${WORKPLAN_CODEX_ACCOUNT:-codex}
@@ -180,7 +181,17 @@ write_session() {
     task=""
     if has_jq; then
       task=$(printf '%s' "$input" | jq -r '.["input-messages"][0] // empty' 2>/dev/null | head -1 | cut -c1-200)
+      if [ -z "$task" ] && [ -f "$transcript" ]; then
+        task=$(jq -r 'select(.payload.type? == "user_message") | .payload.message // empty' \
+          "$transcript" 2>/dev/null | grep -v '^[[:space:]]*$' | head -1 | cut -c1-200)
+      fi
     fi
+  fi
+  # The transcript knows when the session began, even if it registers late.
+  began=""
+  if [ -f "$transcript" ] && has_jq; then
+    began=$(jq -r '.timestamp? // empty | strings' "$transcript" 2>/dev/null | head -1 |
+      sed -n 's/^\([0-9-]*T[0-9:]\{8\}\).*/\1Z/p')
   fi
 
   path="sessions/$host/$agent-$id.json"
@@ -193,7 +204,10 @@ write_session() {
       old=$(printf '%s' "$resp" | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
         sed 's/\\n//g' | base64 --decode 2>/dev/null)
     fi
+    # `claude mcp` and the like fire SessionEnd without being sessions.
+    if [ -z "$sha" ] && [ "$event" = SessionEnd ] && [ -z "$register" ]; then break; fi
     started=$(get started); started=${started:-$now}
+    if [ -n "$began" ] && [[ "$began" < "$started" ]]; then started=$began; fi
     oldtask=$(get task); [ -n "$oldtask" ] && task=$oldtask
     ended=$(get ended); [ "$event" = SessionEnd ] && ended=$now
     [ "$event" = SessionStart ] && ended=""
