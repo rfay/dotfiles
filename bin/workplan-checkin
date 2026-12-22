@@ -4,7 +4,8 @@
 # see which account, machine and checkout every session is on, when it
 # started, when it was last active, and how to get back to it.
 #
-#   Claude Code: SessionStart, Stop and SessionEnd hook (JSON on stdin),
+#   Claude Code: SessionStart, UserPromptSubmit, Stop and SessionEnd hook
+#                (JSON on stdin),
 #                registered by link.sh from claude/hooks.json.
 #   Codex:       `notify` program in ~/.codex/config.toml, which link.sh
 #                sets to `workplan-checkin --codex`; Codex appends a JSON
@@ -25,14 +26,17 @@
 # rfay/workplan's contents), else `gh`. ~/.config/workplan/env can set
 # WORKPLAN_ACCOUNT to name the account when it can't be detected.
 #
-# On Stop it writes at most once every WORKPLAN_THROTTLE_MIN minutes per
-# session (default 5), except that the first Stop after a SessionStart always
-# writes. It runs in the background, and never fails the session.
+# `turn` in the file says who acts next: "yours" after a Stop, "working" once
+# a prompt has run for WORKPLAN_WORKING_SEC seconds (default 45, so a quick
+# answer writes once, not twice). Codex only reports the end of a turn, so
+# its sessions never say "working". `status` is the start of the agent's last
+# message, and `prs` the PRs Claude Code linked to the session. It runs in the
+# background, and never fails the session.
 #
 # After a write it asks GitHub to rebuild the Today issue, at most once every
-# WORKPLAN_REFRESH_MIN minutes per machine (default 60), or right away for
-# --register and --done. Failed writes are logged to
-# ~/.cache/workplan-checkin.log and retried on the next turn.
+# WORKPLAN_REFRESH_MIN minutes over all machines (default 15; the file
+# `refreshed` on the branch holds the time), or right away for --register and
+# --done. Failed writes are logged to ~/.cache/workplan-checkin.log.
 
 repo=${WORKPLAN_REPO:-rfay/workplan}
 branch=${WORKPLAN_BRANCH:-sessions}
@@ -135,22 +139,19 @@ fi
 
 state="${TMPDIR:-/tmp}/workplan-checkin"
 mkdir -p "$state" 2>/dev/null
+# The latest event, so a delayed "working" write can tell the turn is over.
 stamp="$state/$agent-$id"
-if [ "$event" = Stop ] && [ -f "$stamp" ] && \
-   [ -z "$(find "$stamp" -mmin +"${WORKPLAN_THROTTLE_MIN:-5}" 2>/dev/null)" ]; then
-  exit 0
-fi
-# There's no prompt yet at SessionStart, new or resumed, so clear the stamp:
-# the first Stop after it must write, to record the task.
-if [ "$agent" = claude ] && [ "$event" = SessionStart ]; then
-  rm -f "$stamp" 2>/dev/null
-else
-  touch "$stamp" 2>/dev/null
-fi
+mark="$event $$ $RANDOM"
+printf '%s\n' "$mark" > "$stamp" 2>/dev/null
+superseded() { [ "$event" = UserPromptSubmit ] && [ "$(cat "$stamp" 2>/dev/null)" != "$mark" ]; }
 
 # Everything below talks to GitHub, so it runs detached (Claude waits for
 # a hook to exit, and Codex for its notify program), except for --register.
 write_session() {
+  if [ "$event" = UserPromptSubmit ]; then
+    sleep "${WORKPLAN_WORKING_SEC:-45}"
+    superseded && return 0
+  fi
   api() { # METHOD PATH [BODY_FILE]
     if [ -n "$token" ]; then
       curl -sS -m 20 -X "$1" -H "Authorization: Bearer $token" \
@@ -169,6 +170,13 @@ write_session() {
       sed -e 's/\\"/"/g' -e 's/\\\\/\\/g'
   }
 
+  # First line of prose in a Markdown message, without its markup.
+  summary() {
+    jq -Rrs '[split("\n")[] | select(test("[[:alnum:]]") and (test("^\\s*(#|\\||```|---|>)") | not))][0] // ""
+      | gsub("\\[(?<t>[^\\]]*)\\]\\([^)]*\\)"; .t) | gsub("\\*\\*|`"; "") | sub("^\\s*([-*]|\\d+\\.)\\s+"; "")
+      | if length > 160 then .[0:159] + "…" else . end' 2>/dev/null
+  }
+
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   host=$(hostname 2>/dev/null || uname -n)
   host=${host%%.*}
@@ -182,6 +190,7 @@ write_session() {
       git -C "$cwd" remote get-url "$r" 2>/dev/null; })
   slug=$(printf '%s' "$origin" | sed -n 's#.*github\.com[:/]\(.*\)$#\1#p' | sed 's#\.git$##')
 
+  status="" prs=""
   if [ "$agent" = claude ]; then
     account=${WORKPLAN_ACCOUNT:-$CCR_SESSION_ACCOUNT_EMAIL}
     if [ -z "$account" ]; then
@@ -204,6 +213,17 @@ write_session() {
       title=$(jq -r 'select(.type == "custom-title") | .customTitle // empty' "$transcript" 2>/dev/null | tail -1)
       [ -n "$title" ] ||
         title=$(jq -r 'select(.type == "ai-title") | .aiTitle // empty' "$transcript" 2>/dev/null | tail -1)
+      # The last two PRs, oldest first.
+      prs=$(jq -r 'select(.type == "pr-link") | "\(.prRepository)#\(.prNumber)"' "$transcript" 2>/dev/null |
+        awk '{ last[$0] = NR } END { for (p in last) print last[p], p }' | sort -n | tail -2 | cut -d' ' -f2 | tr '\n' ' ')
+      prs=${prs% }
+      if [ "$event" = Stop ]; then
+        status=$(field last_assistant_message)
+        [ -n "$status" ] || status=$(jq -rs '[.[] | select(.type == "assistant" and .isSidechain != true) | .message.content
+          | if type == "string" then . else (map(select(.type == "text") | .text) | join("\n")) end | select(. != "")] | last // empty' \
+          "$transcript" 2>/dev/null)
+        status=$(printf '%s' "$status" | summary)
+      fi
       # isMeta marks text Claude Code adds, such as a skill's instructions.
       task=$(jq -r 'select(.type == "user" and .isMeta != true) | .message.content
         | if type == "string" then . else (map(select(.type == "text") | .text) | join(" ")) end' \
@@ -219,6 +239,7 @@ write_session() {
     if has_jq; then
       title=$(jq -r --arg id "$id" 'select(.id == $id) | .thread_name // empty' \
         "${CODEX_HOME:-$HOME/.codex}/session_index.jsonl" 2>/dev/null | tail -1)
+      status=$(field last-assistant-message | summary)
       task=$(printf '%s' "$input" | jq -r '.["input-messages"][0] // empty' 2>/dev/null | head -1 | cut -c1-200)
       if [ -z "$task" ] && [ -f "$transcript" ]; then
         task=$(jq -r 'select(.payload.type? == "user_message") | .payload.message // empty' \
@@ -233,9 +254,26 @@ write_session() {
       sed -n 's/^\([0-9-]*T[0-9:]\{8\}\).*/\1Z/p')
   fi
 
+  # refresh_due: whether WORKPLAN_REFRESH_MIN has passed since any machine
+  # asked for a rebuild. Writing the new time claims it: when two machines try
+  # at once, GitHub refuses the second write.
+  refresh_due() {
+    local r s last t
+    t=$(date +%s)
+    r=$(api GET "repos/$repo/contents/refreshed?ref=$branch" 2>/dev/null | tr -d '\n')
+    s=$(printf '%s' "$r" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p')
+    last=$(printf '%s' "$r" | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
+      sed 's/\\n//g' | base64 --decode 2>/dev/null | tr -cd '0-9')
+    [ $(( t - ${last:-0} )) -ge $(( ${WORKPLAN_REFRESH_MIN:-15} * 60 )) ] || return 1
+    printf '{"message":"Rebuild Today","branch":"%s","content":"%s"%s}' \
+      "$branch" "$(printf '%s\n' "$t" | base64 | tr -d '\n')" "${s:+,\"sha\":\"$s\"}" > "$body"
+    case "$(api PUT "repos/$repo/contents/refreshed" "$body" 2>/dev/null)" in *'"commit"'*) return 0 ;; esac
+    return 1
+  }
+
   path="sessions/$host/$agent-$id.json"
   body=$(mktemp 2>/dev/null || echo "$state/body.$$")
-  for attempt in 1 2; do
+  for _ in 1 2 3; do
     resp=$(api GET "repos/$repo/contents/$path?ref=$branch" 2>/dev/null | tr -d '\n')
     sha=$(printf '%s' "$resp" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p')
     old=""
@@ -243,6 +281,8 @@ write_session() {
       old=$(printf '%s' "$resp" | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
         sed 's/\\n//g' | base64 --decode 2>/dev/null)
     fi
+    # The turn may have ended while this was read; its Stop has the last word.
+    superseded && { rm -f "$body"; return 0; }
     # `claude mcp` and the like fire SessionEnd without being sessions.
     if [ -z "$sha" ] && [ "$event" = SessionEnd ] && [ -z "$register" ]; then
       rm -f "$body"
@@ -252,10 +292,20 @@ write_session() {
     if [ -n "$began" ] && [[ "$began" < "$started" ]]; then started=$began; fi
     oldtask=$(get task); [ -n "$oldtask" ] && task=$oldtask
     [ -n "$title" ] || title=$(get title)
+    # After --done, the last message only says it was marked done.
+    if [ -z "$status" ] || [ -n "$(get ended)" ]; then status=$(get status); fi
+    [ -n "$prs" ] || prs=$(get prs)
+    case "$event" in
+      Stop) turn=yours ;;
+      UserPromptSubmit) turn=working ;;
+      *) turn=$(get turn) ;;   # a SessionStart can be a compaction mid-turn
+    esac
+    # --register runs inside a turn.
+    [ -n "$register" ] && [ "$agent" = claude ] && [ "$event" = SessionStart ] && turn=working
     # The issue belongs to the session: a checkout may serve another one next.
     issue=${new_issue:-$(get issue)}
     ended=$(get ended); [ "$event" = SessionEnd ] && ended=$now
-    [ "$event" = SessionStart ] && ended=""
+    case "$event" in SessionStart|UserPromptSubmit) ended="" ;; esac
 
     content=$(cat <<EOF
 {
@@ -272,6 +322,9 @@ write_session() {
   "issue": "$(esc "$issue")",
   "title": "$(esc "$title")",
   "task": "$(esc "$task")",
+  "turn": "$turn",
+  "status": "$(esc "$status")",
+  "prs": "$(esc "$prs")",
   "link": "$(esc "$link")",
   "started": "$started",
   "last_active": "$now",
@@ -286,19 +339,16 @@ EOF
     case "$out" in *'"commit"'*) ok=1; break ;; esac
     sleep 2
   done
-  # A session with no title or prompt yet would use up the hour's rebuild to
+  # A session with no title or prompt yet would use up a rebuild to
   # show an empty row, so wait for its first turn.
   if [ -n "${ok:-}" ] && { [ -n "$register" ] || { [ -n "$title$task" ] &&
-     { [ ! -f "$state/refresh" ] ||
-       [ -n "$(find "$state/refresh" -mmin +"${WORKPLAN_REFRESH_MIN:-60}" 2>/dev/null)" ]; }; }; }; then
-    touch "$state/refresh"
+     refresh_due; }; }; then
     printf '{"event_type":"session"}' > "$body"
     api POST "repos/$repo/dispatches" "$body" >/dev/null 2>&1
   fi
   rm -f "$body"
   if [ -z "${ok:-}" ]; then
-    # Let the next turn retry, and leave a trace: hook output is discarded.
-    rm -f "$stamp"
+    # Leave a trace: hook output is discarded.
     mkdir -p "$HOME/.cache"
     echo "$now $path: $(printf '%s' "${out:-no response}" | tr -d '\n' | cut -c1-300)" >> "$HOME/.cache/workplan-checkin.log"
   fi

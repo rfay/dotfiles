@@ -41,6 +41,17 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/bin/workplan-checkin",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

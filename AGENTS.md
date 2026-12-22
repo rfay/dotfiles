@@ -39,7 +39,7 @@ breaking a machine. When behavior changes, update `README.md` too.
   settings already there are kept, and a file that isn't valid JSON is left
   alone with a warning.
 - Merges the hooks in `claude/hooks.json` (`bin/workplan-checkin` on
-  SessionStart, Stop and SessionEnd) into the same `settings.json` files,
+  SessionStart, UserPromptSubmit, Stop and SessionEnd) into the same `settings.json` files,
   skipping a hook whose command is already there for that event.
 - Sets `notify` in `~/.codex/config.toml` to `bin/workplan-checkin --codex`,
   unless something else already set it (then it warns).
