@@ -187,7 +187,10 @@ matching line in `shell/bash_profile` if you're using bash.
   OrbStack, and Upsun write to it too. `~/.1password/agent.sock` is a
   symlink `link.sh` makes to the real socket, the optional step in
   1Password's setup docs, so the path matches Linux and WSL2 and has no
-  space to quote.
+  space to quote. The `IdentityAgent` line sits in a `Match exec` that skips
+  it when that socket is missing, as on a test runner without 1Password,
+  and in an ssh login. There `ssh` uses `SSH_AUTH_SOCK`, so the agent
+  forwarded by `ssh -A` reaches GitHub.
 - **Shells**: `shell/ssh_agent` sets `SSH_AUTH_SOCK` for bash and zsh,
   which `ssh-add`, DDEV, and other agent clients read.
 - **GUI apps launched from the Dock or Finder**, which never read shell
