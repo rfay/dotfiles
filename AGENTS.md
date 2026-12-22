@@ -49,7 +49,7 @@ breaking a machine. When behavior changes, update `README.md` too.
   Codex can't import files. Text outside the block is kept.
 
 Machines update themselves: `bin/dotfiles-update`, run on each Claude Code
-SessionStart (at most hourly), fast-forwards `main` and re-runs `link.sh`.
+SessionStart or Codex turn (at most hourly), fast-forwards `main` and re-runs `link.sh`.
 So whatever is pushed to `main` reaches every machine within about an hour
 of its next session, and `link.sh` must stay safe to run unattended: no
 prompts, no `sudo`, nothing that waits for input.

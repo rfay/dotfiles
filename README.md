@@ -564,7 +564,7 @@ doesn't remove it from `settings.json`; delete it there by hand.
 `bin/dotfiles-update` fast-forwards this checkout to `origin/main` and re-runs
 `link.sh` when that brought in anything. Claude Code runs it in the
 background at the start of every session, at most once an hour (from
-`claude/hooks.json`), so any machine where you start sessions keeps up on
+`claude/hooks.json`), and `workplan-checkin` does the same after a Codex turn, so any machine where you start sessions keeps up on
 its own. Run it by hand to update now; it prints what it did, and the
 background runs log to `~/.cache/dotfiles-update.log`.
 
