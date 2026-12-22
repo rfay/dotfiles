@@ -67,9 +67,10 @@ for item in $LINKITEMS; do
     rm ~/$item
   fi
   # Coder's template and git itself create a real ~/.gitconfig. The Claude
-  # runner keeps rewriting its own, so leave that one in place.
+  # runner keeps rewriting its own, so leave that one in place. Runners live in
+  # ~/.claude-runner or ~/claude-runner.
   if [ "$item" = .gitconfig ] && [ -f ~/$item ] && [ ! -L ~/$item ]; then
-    [ -d ~/.claude-runner ] && continue
+    { [ -d ~/.claude-runner ] || [ -d ~/claude-runner ]; } && continue
     backup=~/$item.pre-dotfiles.bak
     [ -e "$backup" ] && backup=$backup.$(date +%Y%m%d%H%M%S)
     mv ~/$item "$backup"
