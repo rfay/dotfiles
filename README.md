@@ -536,7 +536,8 @@ branch naming convention and pushing ddev branches to the `rfay` fork.
 `link.sh` links it as `CLAUDE.md` in the same config directories. An existing
 `CLAUDE.md` with the same content is replaced by the link. One that differs
 is left alone with a warning: merge it into `claude/CLAUDE.md`, remove it,
-and re-run `link.sh`.
+and re-run `link.sh`. Codex gets the same preferences, copied by `link.sh` into
+`~/.codex/AGENTS.md`; end a line with `<!-- claude-only -->` to leave it out.
 
 `claude/instructions/` holds instruction files that `claude/CLAUDE.md`
 imports with `@~/.agents/instructions/<file>`, such as `gopls.md` for Go work
@@ -588,7 +589,8 @@ each machine:
   last-active and end times, and the link or command to resume it. The
   sweep turns these into the Sessions table of the Today issue. It runs
   as a Claude Code `SessionStart`, `Stop` and `SessionEnd` hook, and as
-  Codex's `notify` program; it writes at most every 5 minutes per session.
+  Codex's `notify` program; it writes at most every 5 minutes per session,
+  and asks for a rebuild of the Today issue at most hourly per machine.
   A session can also register itself with `workplan-checkin --register
   [issue]`, which writes in the foreground and reports the result; tell a
   session "register in workplan" and the check-in rule has it do that.

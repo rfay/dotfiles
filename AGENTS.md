@@ -43,7 +43,8 @@ breaking a machine. When behavior changes, update `README.md` too.
   skipping a hook whose command is already there for that event.
 - Sets `notify` in `~/.codex/config.toml` to `bin/workplan-checkin --codex`,
   unless something else already set it (then it warns).
-- Copies `claude/instructions/workplan.md` into a marker block in
+- Copies `claude/CLAUDE.md` (less its imports and lines marked
+  `<!-- claude-only -->`) and `claude/instructions/workplan.md` into a block in
   `~/.codex/AGENTS.md` when `~/.codex` exists or `codex` is installed, since
   Codex can't import files. Text outside the block is kept.
 

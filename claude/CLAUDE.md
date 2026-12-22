@@ -13,7 +13,7 @@
 - Avoid the word "Comprehensive". It just shows AI writing.
 - Avoid saying "works perfectly".
 - Avoid saying "You're absolutely right"
-- When you need to run a bash command that does not start with the script or executable, you have to surround the command with `bash -c "..."`. This doesn't apply to git: run git directly, with `git -C <path>` instead of `cd`.
+- When you need to run a bash command that does not start with the script or executable, you have to surround the command with `bash -c "..."`. This doesn't apply to git: run git directly, with `git -C <path>` instead of `cd`. <!-- claude-only -->
 - Do not say "perfect" in response to actions. Do not claim that a particular result is "ready for production use"
 - Prefer require to assert in tests
 - Prefer t.Cleanup() to defer() in tests

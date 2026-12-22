@@ -541,17 +541,18 @@ print(json.dumps(settings, indent=2))
 merge_claude_hooks
 
 # Codex reads ~/.codex/AGENTS.md but can't import files the way
-# claude/CLAUDE.md does, so copy the shared agent instructions into a marker
+# claude/CLAUDE.md does, so copy the preferences in claude/CLAUDE.md, less its
+# imports and lines marked claude-only, and the workplan rule into a marker
 # block there. Re-run link.sh after editing them. Text outside the block is
 # kept, so Codex instructions written on this machine aren't lost.
 inject_codex_agents() {
   local target="$HOME/.codex/AGENTS.md" block rest src
   [ -d "$HOME/.codex" ] || command -v codex >/dev/null 2>&1 || return 0
   mkdir -p "$HOME/.codex"
-  block="<!-- >>> rfay dotfiles: edit claude/instructions/ in the repo, then re-run link.sh >>> -->"
-  for src in "$DIR"/claude/instructions/workplan.md; do
+  block="<!-- >>> rfay dotfiles: edit claude/CLAUDE.md or claude/instructions/ in the repo, then re-run link.sh >>> -->"
+  for src in "$DIR"/claude/CLAUDE.md "$DIR"/claude/instructions/workplan.md; do
     block="$block
-$(cat "$src")
+$(grep -v -e '^@' -e '<!-- claude-only -->' "$src")
 "
   done
   block="$block
