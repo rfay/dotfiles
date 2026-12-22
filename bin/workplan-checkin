@@ -184,6 +184,16 @@ write_session() {
                 elif .repo != null and ($line | test("^ [ +*] .* -> ")) then .out = "\(.repo) \($line | capture(" -> (?<b>[^ ]+)").b)" else . end))
         else . end) | .out // empty' "$1" 2>/dev/null
   }
+  # remote_control_id: the claude.ai id of a local session that Remote Control
+  # shows there, from its transcript or Claude Code's file for the running
+  # process. Neither format is documented, so go by the id's shape.
+  remote_control_id() {
+    {
+      jq -c --arg id "$id" 'select(.sessionId == $id)' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/sessions/*.json
+      grep -F '"bridge-session"' "$transcript" | jq -cR 'fromjson? | select(.type? == "bridge-session")'
+    } 2>/dev/null | jq -r '[.[] | strings | select(test("^(session|cse)_[A-Za-z0-9]+$"))][0] // empty' 2>/dev/null |
+      tail -1 | sed 's/^[a-z]*_//'
+  }
   # First line of prose in a Markdown message, without its markup.
   summary() {
     jq -Rrs '[split("\n")[] | select(test("[[:alnum:]]") and (test("^\\s*(#|\\||```|---|>)") | not))][0] // ""
@@ -236,6 +246,7 @@ write_session() {
     else
       link="claude --resume $id"
       kind=local
+      has_jq && rcid=$(remote_control_id) && [ -n "$rcid" ] && link="https://claude.ai/code/session_$rcid"
     fi
     task="" title=""
     if [ -f "$transcript" ] && has_jq; then
@@ -326,6 +337,8 @@ write_session() {
     # After --done, the last message only says it was marked done.
     if [ -z "$status" ] || [ -n "$(get ended)" ]; then status=$(get status); fi
     [ -n "$prs" ] || prs=$(get prs)
+    # The claude.ai page outlives Remote Control being turned off.
+    case "$link $(get link)" in "claude --resume "*" https://"*) link=$(get link) ;; esac
     # The session may have cd'd out of its checkout, or moved here from
     # another host with only part of its transcript.
     [ -n "$slug" ] || { slug=$(get repo); gitbranch=$(get branch); }

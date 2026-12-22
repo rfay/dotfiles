@@ -174,3 +174,28 @@ push_result() { # OUTPUT
   push_result $'To https://github.com/rfay/other\n   aaa..bbb  old -> old' > "$T/t.jsonl"
   [ "$(where)" = "rfay/x 20261222_rfay_now" ]
 }
+
+@test "link: a local session with Remote Control links to claude.ai" {
+  unset CLAUDE_CODE_REMOTE_SESSION_ID
+  echo '{"type":"user","message":{"content":"\"bridge-session\" cse_wrong"}}' > "$T/t.jsonl"
+  hook Stop; written
+  [ "$(jq -r .link "$OUT")" = "claude --resume $ID" ]
+
+  echo "{\"type\":\"bridge-session\",\"sessionId\":\"$ID\",\"bridgeSessionId\":\"cse_01Abc\"}" >> "$T/t.jsonl"
+  hook Stop; written
+  [ "$(jq -r .link "$OUT")" = "https://claude.ai/code/session_01Abc" ]
+}
+
+@test "link: found in the running process's file, and kept once known" {
+  unset CLAUDE_CODE_REMOTE_SESSION_ID
+  : > "$T/t.jsonl"
+  mkdir -p "$T/claude/sessions"
+  echo '{"sessionId":"other","bridgeSessionId":"session_01No"}' > "$T/claude/sessions/1.json"
+  echo "{\"sessionId\":\"$ID\",\"bridgeSessionId\":\"session_01Yes\"}" > "$T/claude/sessions/2.json"
+  hook Stop; written
+  [ "$(jq -r .link "$OUT")" = "https://claude.ai/code/session_01Yes" ]
+  cp "$OUT" "$OLD"
+  rm "$T/claude/sessions/2.json"
+  hook Stop; written
+  [ "$(jq -r .link "$OUT")" = "https://claude.ai/code/session_01Yes" ]
+}
