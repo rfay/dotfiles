@@ -12,7 +12,7 @@
 #
 # A session started before the hook was installed, or one asked to show up
 # right away, can run `workplan-checkin --register [issue]` itself: it finds
-# its own session id, optionally sets `git config workplan.issue`, writes in
+# its own session id, optionally links a workplan issue, writes in
 # the foreground and says whether it worked. `workplan-checkin --done`
 # marks the session ended the same way, so it leaves the Active table
 # before it's archived.
@@ -40,7 +40,7 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/workplan
 # shellcheck disable=SC1091
 [ -f "$conf/env" ] && . "$conf/env"
 
-register="" manual_event=""
+register="" manual_event="" new_issue=""
 if [ "${1:-}" = --codex ]; then
   agent=codex
   input=${2:-}
@@ -73,9 +73,8 @@ elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
     echo "workplan-checkin: can't find this session's id (no CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or transcript)." >&2
     exit 1
   fi
-  if [ "$manual_event" = SessionStart ] && [ -n "${2:-}" ]; then
-    git config workplan.issue "${2##*#}" 2>/dev/null || { echo "workplan-checkin: not in a git checkout, so the issue wasn't set." >&2; }
-  fi
+  if [ "$manual_event" = SessionStart ]; then new_issue=${2##*[#/]}; fi
+  case "$new_issue" in *[!0-9]*) echo "workplan-checkin: '$2' isn't an issue number." >&2; exit 1 ;; esac
   tr_path=$(ls "$cfg"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
   # Has the keys of both a Claude hook's input and a Codex notification.
   input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","transcript_path":"%s","type":"agent-turn-complete","thread-id":"%s"}' "$sid" "$PWD" "$manual_event" "$tr_path" "$sid")
@@ -100,6 +99,10 @@ if [ "$agent" = codex ]; then
   event=${manual_event:-Stop}
   id=$(field thread-id)
   cwd=$(field cwd)
+  # The Codex app runs a hidden chat to name each new one; don't record it.
+  case "$input" in
+    *'"input-messages":["You are a helpful assistant. You will be presented with a user prompt'*) exit 0 ;;
+  esac
   transcript=$(find "${CODEX_HOME:-$HOME/.codex}/sessions" -name "rollout-*$id.jsonl" 2>/dev/null | head -1)
 else
   event=$(field hook_event_name)
@@ -165,8 +168,6 @@ write_session() {
     { r=$(git -C "$cwd" remote 2>/dev/null) && [ "$(printf '%s\n' "$r" | wc -l)" -eq 1 ] &&
       git -C "$cwd" remote get-url "$r" 2>/dev/null; })
   slug=$(printf '%s' "$origin" | sed -n 's#.*github\.com[:/]\(.*\)$#\1#p' | sed 's#\.git$##')
-  issue=$(git -C "$cwd" config --get workplan.issue 2>/dev/null)
-  issue=${issue##*#}
 
   if [ "$agent" = claude ]; then
     account=${WORKPLAN_ACCOUNT:-$CCR_SESSION_ACCOUNT_EMAIL}
@@ -229,6 +230,8 @@ write_session() {
     started=$(get started); started=${started:-$now}
     if [ -n "$began" ] && [[ "$began" < "$started" ]]; then started=$began; fi
     oldtask=$(get task); [ -n "$oldtask" ] && task=$oldtask
+    # The issue belongs to the session: a checkout may serve another one next.
+    issue=${new_issue:-$(get issue)}
     ended=$(get ended); [ "$event" = SessionEnd ] && ended=$now
     [ "$event" = SessionStart ] && ended=""
 

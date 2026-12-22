@@ -38,8 +38,8 @@ this reply, also keep an issue. Skip it for questions, lookups, and work on
    goal, and links to the upstream issue or PR if any. Labels:
    `status:running`, `agent:claude` or `agent:codex`, and `host:<hostname>`
    (from `hostname`; GitHub creates the label if it's new).
-3. In each checkout you work in, run `git config workplan.issue <number>`,
-   so the hook links this session to the issue.
+3. Run `~/bin/workplan-checkin --register <number>`, so this session's record
+   links to the issue.
 
 ## When you hand back
 
