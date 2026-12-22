@@ -132,3 +132,45 @@ JSONL
   hook Stop ',"last_assistant_message":"Marked done"'; written
   [ "$(jq -r '[.title, .status, .ended] | join("|")' "$OUT")" = "Kept|PR open|2026-01-01T00:00:00Z" ]
 }
+
+repo_on() { # BRANCH: a clone of rfay/x with that branch checked out
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  git init -q -b "$1" "$T/repo"
+  git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+  git -C "$T/repo" remote add origin https://github.com/rfay/x.git
+  git -C "$T/repo" update-ref refs/remotes/origin/main HEAD
+}
+where() { # check in from the clone, and print the work repo and branch
+  rm -f "$OUT"
+  printf '{"session_id":"%s","cwd":"%s","hook_event_name":"Stop","transcript_path":"%s"}' "$ID" "$T/repo" "$T/t.jsonl" | "$CHECKIN"
+  written
+  jq -r '"\(.work_repo) \(.work_branch)"' "$OUT"
+}
+push_result() { # OUTPUT
+  jq -nc '{type:"assistant",message:{content:[{type:"tool_use",id:"a",input:{command:"git -C /y push -u rfay b"}}]}}'
+  jq -nc --arg o "$1" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"a",content:$o}]}}'
+}
+
+@test "where: an unused claude/ branch is left out, one with commits is kept" {
+  : > "$T/t.jsonl"
+  repo_on claude/some-name-abc123
+  [ "$(where)" = "rfay/x " ]
+  git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
+  [ "$(where)" = "rfay/x claude/some-name-abc123" ]
+}
+
+@test "where: the last branch pushed replaces a claude/ branch" {
+  repo_on claude/some-name-abc123
+  {
+    push_result $'To github.com:rfay/other.git\n * [new branch]      20261222_rfay_fix -> 20261222_rfay_fix'
+    push_result $'To github.com:rfay/other.git\n ! [rejected]        nope -> nope (fetch first)'
+    printf '{"type":"assis'
+  } > "$T/t.jsonl"
+  [ "$(where)" = "rfay/other 20261222_rfay_fix" ]
+}
+
+@test "where: a named branch that's checked out wins over an earlier push" {
+  repo_on 20261222_rfay_now
+  push_result $'To https://github.com/rfay/other\n   aaa..bbb  old -> old' > "$T/t.jsonl"
+  [ "$(where)" = "rfay/x 20261222_rfay_now" ]
+}

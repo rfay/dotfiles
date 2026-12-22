@@ -587,7 +587,8 @@ each machine:
   sweep turns these into the Sessions table of the Today issue. It runs
   as a Claude Code `SessionStart`, `UserPromptSubmit`, `Stop` and
   `SessionEnd` hook, and as Codex's `notify` program. It also records whose
-  turn it is, the start of the agent's last message, and linked PRs. It
+  turn it is, the repo and branch last pushed (a cloud session's generated
+  `claude/...` branch usually isn't where the work is), the start of the agent's last message, and linked PRs. It
   writes when a turn ends, and when one has run for 45 seconds, and asks for
   a rebuild of the Today issue at most every 15 minutes over all machines.
   A session can also register itself with `workplan-checkin --register

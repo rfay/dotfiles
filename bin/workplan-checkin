@@ -170,6 +170,20 @@ write_session() {
       sed -e 's/\\"/"/g' -e 's/\\\\/\\/g'
   }
 
+  # last_push FILE: "owner/repo branch" of the last push in a Claude
+  # transcript, from git's own output. Rejected and deleting pushes don't count.
+  last_push() {
+    jq -nRr 'reduce (inputs | fromjson? | objects) as $l ({push: {}, out: null};
+        if $l.type == "assistant" then reduce ($l.message.content[]? | objects | select(.type == "tool_use" and ((.input.command? // "") | tostring | test("\\bgit\\b.*\\bpush\\b")))) as $u (.; .push[$u.id] = true)
+        elif $l.type == "user" and ($l.message.content | type) == "array" then .push as $p
+          | reduce ($l.message.content[] | objects | select(.type == "tool_result" and $p[.tool_use_id // ""])) as $r (.;
+            ($r.content | if type == "string" then . else (map(.text? // "") | join("\n")) end) as $t
+            | .repo = null
+            | reduce ($t | split("\n")[]) as $line (.;
+                if ($line | test("^To .*github\\.com[:/]")) then .repo = ($line | sub("^To .*github\\.com[:/]"; "") | sub("\\.git\\s*$"; ""))
+                elif .repo != null and ($line | test("^ [ +*] .* -> ")) then .out = "\(.repo) \($line | capture(" -> (?<b>[^ ]+)").b)" else . end))
+        else . end) | .out // empty' "$1" 2>/dev/null
+  }
   # First line of prose in a Markdown message, without its markup.
   summary() {
     jq -Rrs '[split("\n")[] | select(test("[[:alnum:]]") and (test("^\\s*(#|\\||```|---|>)") | not))][0] // ""
@@ -189,6 +203,23 @@ write_session() {
     { r=$(git -C "$cwd" remote 2>/dev/null) && [ "$(printf '%s\n' "$r" | wc -l)" -eq 1 ] &&
       git -C "$cwd" remote get-url "$r" 2>/dev/null; })
   slug=$(printf '%s' "$origin" | sed -n 's#.*github\.com[:/]\(.*\)$#\1#p' | sed 's#\.git$##')
+
+  # Where the work is. A cloud session starts on a generated claude/ branch
+  # that most never use: they push another one, maybe in another repo, or
+  # change nothing. So use a branch rfay or the agent chose, else the last
+  # one pushed, else a claude/ branch only if it has commits of its own.
+  work_repo=$slug work_branch=$gitbranch
+  case "$gitbranch" in
+    ''|HEAD|main|master|claude/*)
+      pushed=""
+      [ "$agent" = claude ] && [ -f "$transcript" ] && has_jq && pushed=$(last_push "$transcript")
+      if [ -n "$pushed" ]; then
+        work_repo=${pushed%% *} work_branch=${pushed#* }
+      elif [ "${gitbranch#claude/}" != "$gitbranch" ] &&
+           [ -z "$(git -C "$cwd" rev-list -1 HEAD --not --remotes 2>/dev/null)" ]; then
+        work_branch=""
+      fi ;;
+  esac
 
   status="" prs=""
   if [ "$agent" = claude ]; then
@@ -295,6 +326,13 @@ write_session() {
     # After --done, the last message only says it was marked done.
     if [ -z "$status" ] || [ -n "$(get ended)" ]; then status=$(get status); fi
     [ -n "$prs" ] || prs=$(get prs)
+    # The session may have cd'd out of its checkout, or moved here from
+    # another host with only part of its transcript.
+    [ -n "$slug" ] || { slug=$(get repo); gitbranch=$(get branch); }
+    if [ -z "$work_branch" ] && [ -n "$(get work_branch)" ]; then
+      work_repo=$(get work_repo) work_branch=$(get work_branch)
+    fi
+    work_repo=${work_repo:-$slug}
     case "$event" in
       Stop) turn=yours ;;
       UserPromptSubmit) turn=working ;;
@@ -319,6 +357,8 @@ write_session() {
   "cwd": "$(esc "${top:-$cwd}")",
   "repo": "$(esc "$slug")",
   "branch": "$(esc "$gitbranch")",
+  "work_repo": "$(esc "$work_repo")",
+  "work_branch": "$(esc "$work_branch")",
   "issue": "$(esc "$issue")",
   "title": "$(esc "$title")",
   "task": "$(esc "$task")",
