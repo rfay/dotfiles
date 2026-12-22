@@ -104,8 +104,15 @@ if [ "$agent" = codex ]; then
   # The Codex app runs a hidden chat to name each new one; don't record it.
   case "$input" in
     *'"input-messages":["You are a helpful assistant. You will be presented with a user prompt'*) exit 0 ;;
+    *'"input-messages":["You are an expert at upholding safety and compliance standards for Codex ambient'*) exit 0 ;;
   esac
   transcript=$(find "${CODEX_HOME:-$HOME/.codex}/sessions" -name "rollout-*$id.jsonl" 2>/dev/null | head -1)
+  # Codex's own helper threads, such as the approval reviewer, name their
+  # source; rfay's threads have "user", or nothing in older versions.
+  if [ -f "$transcript" ] && has_jq; then
+    source=$(head -1 "$transcript" | jq -r '.payload.thread_source? // empty | strings' 2>/dev/null)
+    case "$source" in ''|user) ;; *) exit 0 ;; esac
+  fi
 else
   event=$(field hook_event_name)
   id=$(field session_id)
@@ -190,9 +197,15 @@ write_session() {
       link="claude --resume $id"
       kind=local
     fi
-    task=""
+    task="" title=""
     if [ -f "$transcript" ] && has_jq; then
-      task=$(jq -r 'select(.type == "user") | .message.content
+      # Claude Code has a model name each session and keeps the name current;
+      # a name rfay typed (/rename) wins over it.
+      title=$(jq -r 'select(.type == "custom-title") | .customTitle // empty' "$transcript" 2>/dev/null | tail -1)
+      [ -n "$title" ] ||
+        title=$(jq -r 'select(.type == "ai-title") | .aiTitle // empty' "$transcript" 2>/dev/null | tail -1)
+      # isMeta marks text Claude Code adds, such as a skill's instructions.
+      task=$(jq -r 'select(.type == "user" and .isMeta != true) | .message.content
         | if type == "string" then . else (map(select(.type == "text") | .text) | join(" ")) end' \
         "$transcript" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v '^[[:space:]]*<' |
         grep -v '^This session is being continued from' | head -1 | cut -c1-200)
@@ -202,8 +215,10 @@ write_session() {
     client=codex
     link="codex resume $id"
     kind=local
-    task=""
+    task="" title=""
     if has_jq; then
+      title=$(jq -r --arg id "$id" 'select(.id == $id) | .thread_name // empty' \
+        "${CODEX_HOME:-$HOME/.codex}/session_index.jsonl" 2>/dev/null | tail -1)
       task=$(printf '%s' "$input" | jq -r '.["input-messages"][0] // empty' 2>/dev/null | head -1 | cut -c1-200)
       if [ -z "$task" ] && [ -f "$transcript" ]; then
         task=$(jq -r 'select(.payload.type? == "user_message") | .payload.message // empty' \
@@ -236,6 +251,7 @@ write_session() {
     started=$(get started); started=${started:-$now}
     if [ -n "$began" ] && [[ "$began" < "$started" ]]; then started=$began; fi
     oldtask=$(get task); [ -n "$oldtask" ] && task=$oldtask
+    [ -n "$title" ] || title=$(get title)
     # The issue belongs to the session: a checkout may serve another one next.
     issue=${new_issue:-$(get issue)}
     ended=$(get ended); [ "$event" = SessionEnd ] && ended=$now
@@ -254,6 +270,7 @@ write_session() {
   "repo": "$(esc "$slug")",
   "branch": "$(esc "$gitbranch")",
   "issue": "$(esc "$issue")",
+  "title": "$(esc "$title")",
   "task": "$(esc "$task")",
   "link": "$(esc "$link")",
   "started": "$started",
@@ -269,8 +286,11 @@ EOF
     case "$out" in *'"commit"'*) ok=1; break ;; esac
     sleep 2
   done
-  if [ -n "${ok:-}" ] && { [ -n "$register" ] || [ ! -f "$state/refresh" ] ||
-     [ -n "$(find "$state/refresh" -mmin +"${WORKPLAN_REFRESH_MIN:-60}" 2>/dev/null)" ]; }; then
+  # A session with no title or prompt yet would use up the hour's rebuild to
+  # show an empty row, so wait for its first turn.
+  if [ -n "${ok:-}" ] && { [ -n "$register" ] || { [ -n "$title$task" ] &&
+     { [ ! -f "$state/refresh" ] ||
+       [ -n "$(find "$state/refresh" -mmin +"${WORKPLAN_REFRESH_MIN:-60}" 2>/dev/null)" ]; }; }; }; then
     touch "$state/refresh"
     printf '{"event_type":"session"}' > "$body"
     api POST "repos/$repo/dispatches" "$body" >/dev/null 2>&1

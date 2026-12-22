@@ -7,7 +7,7 @@ of work. Keep that issue current so rfay can find the work again. Its
 
 Every session is recorded automatically: the `workplan-checkin` hook (a
 Claude Code hook, Codex's `notify`) writes its account, host, checkout,
-branch, first prompt, start and last-active times and resume link to the
+branch, title, first prompt, start and last-active times and resume link to the
 `sessions` branch. You don't need to do anything for that.
 
 When rfay asks you to register or track this session in workplan, run
