@@ -50,6 +50,8 @@ elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
   manual_event=SessionStart
   [ "$1" = --done ] && manual_event=SessionEnd
   cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  # A Windows path's backslashes would make the JSON built below invalid.
+  cfg=${cfg//\\//}
   sid=${CLAUDE_CODE_SESSION_ID:-}
   if [ -z "$sid" ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
     agent=codex
@@ -110,7 +112,11 @@ else
   cwd=$(field cwd)
   transcript=$(field transcript_path)
 fi
-[ -n "$id" ] || exit 0
+if [ -z "$id" ]; then
+  [ -n "$register" ] || exit 0
+  echo "workplan-checkin: couldn't read this session's id back from: $input" >&2
+  exit 1
+fi
 [ -n "$cwd" ] || cwd=$PWD
 
 token=""
