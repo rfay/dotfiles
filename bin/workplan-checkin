@@ -28,6 +28,10 @@
 # On Stop it writes at most once every WORKPLAN_THROTTLE_MIN minutes per
 # session (default 5), except that the first Stop after a SessionStart always
 # writes. It runs in the background, and never fails the session.
+#
+# After a write it asks GitHub to rebuild the Today issue, at most once every
+# WORKPLAN_REFRESH_MIN minutes per machine (default 60), or right away for
+# --register and --done.
 
 repo=${WORKPLAN_REPO:-rfay/workplan}
 branch=${WORKPLAN_BRANCH:-sessions}
@@ -252,6 +256,12 @@ EOF
     case "$out" in *'"commit"'*) ok=1; break ;; esac
     sleep 2
   done
+  if [ -n "${ok:-}" ] && { [ -n "$register" ] || [ ! -f "$state/refresh" ] ||
+     [ -n "$(find "$state/refresh" -mmin +"${WORKPLAN_REFRESH_MIN:-60}" 2>/dev/null)" ]; }; then
+    touch "$state/refresh"
+    printf '{"event_type":"session"}' > "$body"
+    api POST "repos/$repo/dispatches" "$body" >/dev/null 2>&1
+  fi
   rm -f "$body"
   if [ -n "$register" ]; then
     if [ -n "${ok:-}" ]; then
