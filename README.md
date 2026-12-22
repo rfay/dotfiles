@@ -26,17 +26,10 @@ This repo targets bash (including macOS's stock bash 3.2), zsh, and
 git-bash on Windows. On git-bash specifically, `ln -s` only creates a real
 NTFS symlink if `MSYS=winsymlinks:nativestrict` is set *and* the process
 has permission to create symlinks (Windows Developer Mode enabled, or an
-elevated shell) — otherwise Windows silently falls back to copying files.
-`shell/bash_profile` exports that variable for future shells, but on a
-brand new machine it won't be set yet for the very first run, so export it
-yourself before running `link.sh` the first time:
-
-```bash
-export MSYS=winsymlinks:nativestrict
-./link.sh
-```
-
-`link.sh` will warn if it detects git-bash without that variable set.
+elevated shell). Without the variable, `ln -s` silently copies files.
+`link.sh` sets it for itself, and `shell/bash_profile` exports it for login
+shells. If Windows won't allow symlinks, `link.sh` warns and makes copies;
+turn on Developer Mode, then re-run it.
 
 ## Clones from before October 20, 2026
 

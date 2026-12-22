@@ -25,13 +25,20 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 
 case "$OSTYPE" in
   msys|cygwin)
-    if [ "$MSYS" != "winsymlinks:nativestrict" ]; then
-      echo "WARNING: running under git-bash without MSYS=winsymlinks:nativestrict set." >&2
-      echo "  'ln -s' below may silently create copies instead of real symlinks unless" >&2
-      echo "  Developer Mode (or an elevated shell) is enabled on Windows. Run:" >&2
-      echo "    export MSYS=winsymlinks:nativestrict" >&2
-      echo "  then re-run this script. See README.md for details." >&2
+    # Only login shells get this from shell/bash_profile, and without it
+    # `ln -s` makes copies. Try it first: where Windows won't allow symlinks,
+    # it makes `ln -s` fail, which would stop this script partway.
+    probe=$(mktemp -d)
+    if MSYS=winsymlinks:nativestrict ln -s "$DIR/link.sh" "$probe/link" 2>/dev/null; then
+      export MSYS=winsymlinks:nativestrict
+    else
+      echo "WARNING: Windows won't let this shell create symlinks, so 'ln -s' below" >&2
+      echo "  makes copies that go stale. Turn on Developer Mode (or use an elevated" >&2
+      echo "  shell), then re-run this script. See README.md for details." >&2
+      unset MSYS
     fi
+    rm -f "$probe/link"
+    rmdir "$probe"
     ;;
 esac
 

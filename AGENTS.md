@@ -125,7 +125,9 @@ These all broke on a Git reinstall and took diagnosis to fix:
   `gpg.ssh.program` in `.gitconfig` to an absolute `C:\...\op-ssh-sign.exe`
   path. **Never commit that;** revert it with `git checkout -- .gitconfig`.
 - **Symlinks** are only real under `MSYS=winsymlinks:nativestrict` with
-  Developer Mode or an elevated shell; otherwise `ln -s` silently copies.
+  Developer Mode or an elevated shell; without the variable, `ln -s` silently
+  copies. `link.sh` sets it for itself, since only login shells get it from
+  `shell/bash_profile`.
 
 ## `.oh-my-zsh/` is vendored
 
