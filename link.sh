@@ -59,6 +59,15 @@ for item in $LINKITEMS; do
   if [ -f ~/$item ] && [ ! -L ~/$item ] && cmp -s ~/$item ${DIR}/$item; then
     rm ~/$item
   fi
+  # Coder's template and git itself create a real ~/.gitconfig. The Claude
+  # runner keeps rewriting its own, so leave that one in place.
+  if [ "$item" = .gitconfig ] && [ -f ~/$item ] && [ ! -L ~/$item ]; then
+    [ -d ~/.claude-runner ] && continue
+    backup=~/$item.pre-dotfiles.bak
+    [ -e "$backup" ] && backup=$backup.$(date +%Y%m%d%H%M%S)
+    mv ~/$item "$backup"
+    echo "Backed up existing ~/$item to $backup"
+  fi
   [ ! -L ~/$item ] && ln -s ${DIR}/$item ~/$item
 done
 set +x
