@@ -31,7 +31,8 @@
 #
 # After a write it asks GitHub to rebuild the Today issue, at most once every
 # WORKPLAN_REFRESH_MIN minutes per machine (default 60), or right away for
-# --register and --done.
+# --register and --done. Failed writes are logged to
+# ~/.cache/workplan-checkin.log and retried on the next turn.
 
 repo=${WORKPLAN_REPO:-rfay/workplan}
 branch=${WORKPLAN_BRANCH:-sessions}
@@ -221,7 +222,10 @@ write_session() {
         sed 's/\\n//g' | base64 --decode 2>/dev/null)
     fi
     # `claude mcp` and the like fire SessionEnd without being sessions.
-    if [ -z "$sha" ] && [ "$event" = SessionEnd ] && [ -z "$register" ]; then break; fi
+    if [ -z "$sha" ] && [ "$event" = SessionEnd ] && [ -z "$register" ]; then
+      rm -f "$body"
+      return 0
+    fi
     started=$(get started); started=${started:-$now}
     if [ -n "$began" ] && [[ "$began" < "$started" ]]; then started=$began; fi
     oldtask=$(get task); [ -n "$oldtask" ] && task=$oldtask
@@ -263,6 +267,12 @@ EOF
     api POST "repos/$repo/dispatches" "$body" >/dev/null 2>&1
   fi
   rm -f "$body"
+  if [ -z "${ok:-}" ]; then
+    # Let the next turn retry, and leave a trace: hook output is discarded.
+    rm -f "$stamp"
+    mkdir -p "$HOME/.cache"
+    echo "$now $path: $(printf '%s' "${out:-no response}" | tr -d '\n' | cut -c1-300)" >> "$HOME/.cache/workplan-checkin.log"
+  fi
   if [ -n "$register" ]; then
     if [ -n "${ok:-}" ]; then
       if [ "$event" = SessionEnd ]; then
