@@ -359,10 +359,23 @@ case "$OSTYPE" in
     ;;
 esac
 
-# Each skill is linked on its own, not the whole skills directory, because
+# >>> claude config >>> (tests/link-claude.bats runs this part)
+# A Claude runner copies ~/.claude into each session it starts, and leaves out
+# symlinks that lead outside it, so a runner's host needs real files there.
+# Copies are marked, so a later run updates them and never touches others.
+runner_host() { [ -d ~/.claude-runner ] || [ -d ~/claude-runner ]; }
+COPY_MARK=".copied-from-rfay-dotfiles"
+
+# ours SOURCE TARGET: whether TARGET is free, or this script made it.
+ours() {
+  if [ -L "$2" ]; then [ "$(readlink "$2")" = "$1" ]; return; fi
+  [ ! -e "$2" ] || [ -e "$2/$COPY_MARK" ]
+}
+
+# Each skill is installed on its own, not the whole skills directory, because
 # other tools (spec-kitty, decodie) install their own skills there too.
 # cc-as.sh profiles (~/.claude-<name>) get the same skills.
-link_claude_skills() {
+install_claude_skills() {
   local config_dir skill name target
   mkdir -p ~/.claude/skills
   for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
@@ -373,43 +386,86 @@ link_claude_skills() {
       skill=${skill%/}
       name=$(basename "$skill")
       target="$config_dir/skills/$name"
-      [ -L "$target" ] && continue
-      if [ -e "$target" ]; then
-        echo "WARNING: $target exists and is not a symlink; leaving it alone." >&2
+      if ! ours "$skill" "$target"; then
+        echo "WARNING: $target exists and isn't from these dotfiles; leaving it alone." >&2
         continue
       fi
-      ln -s "$skill" "$target"
-      echo "Linked Claude skill $name into $config_dir/skills"
+      if runner_host; then
+        [ ! -L "$target" ] && diff -r -x "$COPY_MARK" "$skill" "$target" >/dev/null 2>&1 && continue
+        rm -rf "$target"
+        cp -R "$skill" "$target"
+        touch "$target/$COPY_MARK"
+        echo "Copied Claude skill $name into $config_dir/skills"
+      else
+        [ -L "$target" ] && continue
+        rm -rf "$target"
+        ln -s "$skill" "$target"
+        echo "Linked Claude skill $name into $config_dir/skills"
+      fi
+    done
+    # Drop copies of skills that are gone from the repo.
+    for target in "$config_dir"/skills/*/; do
+      target=${target%/}
+      if [ ! -L "$target" ] && [ -e "$target/$COPY_MARK" ] &&
+         [ ! -d "$DIR/claude/skills/$(basename "$target")" ]; then
+        rm -rf "$target"
+        echo "Removed Claude skill $(basename "$target") from $config_dir/skills"
+      fi
     done
   done
 }
 
-link_claude_skills
+install_claude_skills
 
-# Global Claude Code instructions, linked into the same config directories.
-# An existing file with the same content is replaced by the link; one that
-# differs is left alone, so instructions written on this machine aren't lost.
-link_claude_md() {
-  local config_dir target src="$DIR/claude/CLAUDE.md"
+# Codex and other agents read the workplan skill from here.
+mkdir -p ~/.agents/skills
+if [ ! -e ~/.agents/skills/workplan ] && [ ! -L ~/.agents/skills/workplan ]; then
+  ln -s "$DIR/claude/skills/workplan" ~/.agents/skills/workplan
+  echo "Linked skill workplan into ~/.agents/skills"
+fi
+
+# Global Claude Code instructions, in the same config directories: a link, or
+# on a runner's host a copy with its imports filled in. An existing file with
+# the same content is replaced; one that differs is left alone, so
+# instructions written on this machine aren't lost.
+install_claude_md() {
+  local config_dir target line text src="$DIR/claude/CLAUDE.md"
+  local mark="<!-- Copied by link.sh in rfay/dotfiles. Edit claude/CLAUDE.md there, not this file. -->"
+  text=$mark
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "@~/.agents/instructions/"*) line="
+$(cat "$DIR/claude/instructions/${line##*/}")" ;;
+    esac
+    text="$text
+$line"
+  done < "$src"
   for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
     config_dir=${config_dir%/}
     [ -d "$config_dir" ] || continue
     target="$config_dir/CLAUDE.md"
-    [ -L "$target" ] && continue
-    if [ -e "$target" ]; then
-      if ! cmp -s "$target" "$src"; then
-        echo "WARNING: $target differs from claude/CLAUDE.md; leaving it alone." >&2
-        echo "  Merge it into the repo copy, remove it, and re-run link.sh." >&2
-        continue
-      fi
-      rm "$target"
+    if ! ours "$src" "$target" && ! cmp -s "$target" "$src" &&
+       [ "$(head -1 "$target")" != "$mark" ]; then
+      echo "WARNING: $target differs from claude/CLAUDE.md; leaving it alone." >&2
+      echo "  Merge it into the repo copy, remove it, and re-run link.sh." >&2
+      continue
     fi
-    ln -s "$src" "$target"
-    echo "Linked claude/CLAUDE.md into $config_dir"
+    if runner_host; then
+      [ ! -L "$target" ] && [ "$(cat "$target" 2>/dev/null)" = "$text" ] && continue
+      rm -f "$target"
+      printf '%s\n' "$text" > "$target"
+      echo "Copied claude/CLAUDE.md into $config_dir"
+    else
+      [ -L "$target" ] && continue
+      rm -f "$target"
+      ln -s "$src" "$target"
+      echo "Linked claude/CLAUDE.md into $config_dir"
+    fi
   done
 }
 
-link_claude_md
+install_claude_md
+# <<< claude config <<<
 
 # Agent instructions that claude/CLAUDE.md imports with @~/.agents/instructions/.
 # They live in ~/.agents, not ~/.claude, so other agents can read them too.

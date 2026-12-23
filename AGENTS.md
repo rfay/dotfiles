@@ -25,6 +25,9 @@ breaking a machine. When behavior changes, update `README.md` too.
   any `~/.claude-<profile>/skills/`). These are global Claude Code skills;
   they live outside `.claude/` so they don't also load as project skills
   here. Keep repo-specific rules in that repo's own skills, not these.
+  On a host of Claude runners it copies them, and `CLAUDE.md`, because runners
+  leave symlinks out of the sessions they start. Test this with
+  `bats tests/link-claude.bats`.
 - Symlinks `claude/CLAUDE.md` as `CLAUDE.md` in the same directories. It
   replaces an identical file there, and leaves a different one alone with a
   warning.

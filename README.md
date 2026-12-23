@@ -511,6 +511,7 @@ rfay makes most often across projects:
 | `ci-failure` | Diagnosing GitHub Actions and Buildkite failures, including intermittent ones |
 | `gh-comment` | Posting a labeled Claude comment on an issue or PR |
 | `writeup` | Writing a status or findings summary to `~/tmp/<date>_<topic>.md` |
+| `workplan` | Adding a note about the session to rfay/workplan, linking an issue, or marking it done |
 
 `link.sh` symlinks each skill directory into `~/.claude/skills/`, and into
 the `skills/` of any `cc-as.sh` profile directory (`~/.claude-<name>`) that
@@ -519,13 +520,21 @@ by one because spec-kitty and decodie install their own skills in the same
 directory. A real directory with the same name as one of these is left alone
 with a warning.
 
+On a machine that hosts Claude runners (`~/.claude-runner` or
+`~/claude-runner` exists), `link.sh` copies the skills and `CLAUDE.md`
+instead. A runner gives each session a copy of `~/.claude` without the
+symlinks that lead outside it, and says so in its log (`host config snapshot:
+left out ...`). Each run of `link.sh` updates the copies, so edit the repo,
+not them. In the copied `CLAUDE.md` the imported files are filled in.
+
 A repo's own skills and `AGENTS.md` take precedence: `commit-pr`, for
 example, defers to the `ddev-commit` skill inside ddev and ddev.com.
 `ci-failure` reads Buildkite logs with `bk`, which needs `bk configure` or
 `BUILDKITE_API_TOKEN` in `~/.bash_secrets`.
 
 To add a skill, create `claude/skills/<name>/SKILL.md` and re-run `link.sh`.
-Edits to existing skills take effect immediately through the symlink.
+Edits to existing skills take effect immediately through the symlink, or on
+a runner's host at the next `link.sh`.
 
 `claude/CLAUDE.md` holds global instructions for every project, such as the
 branch naming convention and pushing ddev branches to the `rfay` fork.
@@ -575,6 +584,9 @@ repo `rfay/workplan`, one issue per piece of work. That repo's `README.md`
 covers the labels and saved searches; these files here put the pieces on
 each machine:
 
+- `claude/skills/workplan` is the `/workplan` skill: it writes a note about the
+  session, links an issue, marks the session done, or reads Today. `link.sh`
+  also links it into `~/.agents/skills/` for Codex.
 - `claude/instructions/workplan.md` is the check-in rule. `claude/CLAUDE.md`
   imports it, and `link.sh` copies it into a marker block in
   `~/.codex/AGENTS.md` when Codex is installed, because Codex can't import
@@ -592,7 +604,8 @@ each machine:
   writes when a turn ends, and when one has run for 45 seconds, and asks for
   a rebuild of the Today issue at most every 15 minutes over all machines.
   A session can also register itself with `workplan-checkin --register
-  [issue]`, which writes in the foreground and reports the result; tell a
+  [issue]`, which writes in the foreground and reports the result, and add
+  context for Today with `--note "<text>"`; tell a
   session "register in workplan" and the check-in rule has it do that.
   `workplan-checkin --done` ("mark this session done in workplan") marks it
   ended, so it leaves the Active table before you archive it. The sweep

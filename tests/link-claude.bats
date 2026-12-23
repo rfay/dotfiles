@@ -1,0 +1,66 @@
+#!/usr/bin/env bats
+#
+# Tests for how link.sh installs Claude skills and CLAUDE.md. They run only
+# that part of link.sh, in a throwaway home. Run: bats tests/link-claude.bats
+
+setup() {
+  export HOME="$BATS_TEST_TMPDIR/home"
+  D="$BATS_TEST_TMPDIR/dotfiles"
+  mkdir -p "$HOME/.claude" "$D"
+  cp -R "$BATS_TEST_DIRNAME/../claude" "$D/claude"
+  {
+    echo 'set -o errexit'
+    echo "DIR=$D"
+    sed -n '/^# >>> claude config >>>/,/^# <<< claude config <<</p' "$BATS_TEST_DIRNAME/../link.sh"
+  } > "$BATS_TEST_TMPDIR/part.sh"
+}
+
+install() { run bash "$BATS_TEST_TMPDIR/part.sh"; [ "$status" -eq 0 ]; }
+
+@test "links on an ordinary machine, and a second run changes nothing" {
+  install
+  [ -L "$HOME/.claude/CLAUDE.md" ]
+  [ -L "$HOME/.claude/skills/workplan" ]
+  [ -f "$HOME/.agents/skills/workplan/SKILL.md" ]
+  install
+  [ -z "$output" ]
+}
+
+@test "a runner's host gets real files in place of the links" {
+  install
+  mkdir "$HOME/.claude-runner"
+  install
+  [ -z "$(find "$HOME/.claude" "$HOME/.claude-runner" -type l)" ]
+  [ -f "$HOME/.claude/skills/workplan/SKILL.md" ]
+  grep -q '^# Workplan check-ins' "$HOME/.claude/CLAUDE.md"
+  ! grep -q '^@~/.agents' "$HOME/.claude/CLAUDE.md"
+  # The sources the links pointed at are untouched.
+  diff -r "$BATS_TEST_DIRNAME/../claude" "$D/claude"
+  install
+  [ -z "$output" ]
+}
+
+@test "copies follow edits and removals in the repo" {
+  mkdir "$HOME/.claude-runner"
+  install
+  echo "new rule" >> "$D/claude/instructions/workplan.md"
+  echo "new step" >> "$D/claude/skills/workplan/SKILL.md"
+  rm -rf "$D/claude/skills/writeup"
+  install
+  grep -q "new rule" "$HOME/.claude/CLAUDE.md"
+  grep -q "new step" "$HOME/.claude/skills/workplan/SKILL.md"
+  [ ! -e "$HOME/.claude/skills/writeup" ]
+}
+
+@test "files and links that aren't ours are left alone" {
+  mkdir -p "$HOME/.claude-runner" "$HOME/.claude/skills/workplan" "$HOME/.claude/skills/other" "$HOME/elsewhere"
+  echo mine > "$HOME/.claude/skills/workplan/SKILL.md"
+  echo mine > "$HOME/.claude/CLAUDE.md"
+  ln -s "$HOME/elsewhere" "$HOME/.claude/skills/writeup"
+  install
+  [[ "$output" == *WARNING* ]]
+  [ "$(cat "$HOME/.claude/skills/workplan/SKILL.md")" = mine ]
+  [ "$(cat "$HOME/.claude/CLAUDE.md")" = mine ]
+  [ "$(readlink "$HOME/.claude/skills/writeup")" = "$HOME/elsewhere" ]
+  [ -d "$HOME/.claude/skills/other" ]
+}
