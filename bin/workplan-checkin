@@ -14,7 +14,8 @@
 # A session started before the hook was installed, or one asked to show up
 # right away, can run `workplan-checkin --register [issue]` itself: it finds
 # its own session id, optionally links a workplan issue, writes in
-# the foreground and says whether it worked. `workplan-checkin --done`
+# the foreground and says whether it worked. `--note` does that too, and adds
+# context the hook can't know (the /workplan skill). `workplan-checkin --done`
 # marks the session ended the same way, so it leaves the Active table
 # before it's archived.
 #
@@ -44,15 +45,52 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/workplan
 # shellcheck disable=SC1091
 [ -f "$conf/env" ] && . "$conf/env"
 
-register="" manual_event="" new_issue=""
+register="" manual_event="" new_issue="" new_note=""
+usage() {
+  cat <<'USAGE'
+Usage: workplan-checkin [--register [issue]] [--note TEXT|-] [--done]
+
+Records this Claude or Codex session in rfay/workplan and rebuilds Today.
+Run it inside the session, from the checkout you're working in.
+
+  --register [issue]  Show this session now, and link a workplan issue.
+  --note TEXT         Context for rfay: the goal, where it stands, what's
+                      next. Replaces the earlier note. - reads stdin.
+  --done              Mark the session ended.
+
+With no options it's a hook, and reads the hook's JSON from stdin.
+USAGE
+}
 if [ "${1:-}" = --codex ]; then
   agent=codex
   input=${2:-}
-elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
+elif [ $# -gt 0 ] || [ -t 0 ]; then
   agent=claude
-  register=1
-  manual_event=SessionStart
-  [ "$1" = --done ] && manual_event=SessionEnd
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --register)
+        register=1
+        case "${2:-}" in
+          ''|--*) ;;
+          *) new_issue=${2##*[#/]}
+             case "$new_issue" in ''|*[!0-9]*) echo "workplan-checkin: '$2' isn't an issue number." >&2; exit 1 ;; esac
+             shift ;;
+        esac ;;
+      --done) register=1 manual_event=SessionEnd ;;
+      --note)
+        register=1
+        [ $# -ge 2 ] || { echo "workplan-checkin: --note needs text, or - to read it from stdin." >&2; exit 1; }
+        new_note=$2
+        [ "$new_note" = - ] && new_note=$(cat)
+        [ -n "$(printf '%s' "$new_note" | tr -d '[:space:]')" ] || { echo "workplan-checkin: the note is empty." >&2; exit 1; }
+        shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "workplan-checkin: unknown option '$1'." >&2; usage >&2; exit 1 ;;
+    esac
+    shift
+  done
+  [ -n "$register" ] || { usage; exit 0; }
+  manual_event=${manual_event:-SessionStart}
   cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   # A Windows path's backslashes would make the JSON built below invalid.
   cfg=${cfg//\\//}
@@ -79,8 +117,6 @@ elif [ "${1:-}" = --register ] || [ "${1:-}" = --done ]; then
     echo "workplan-checkin: can't find this session's id (no CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or transcript)." >&2
     exit 1
   fi
-  if [ "$manual_event" = SessionStart ]; then new_issue=${2##*[#/]}; fi
-  case "$new_issue" in *[!0-9]*) echo "workplan-checkin: '$2' isn't an issue number." >&2; exit 1 ;; esac
   tr_path=$(ls "$cfg"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
   # Has the keys of both a Claude hook's input and a Codex notification.
   input=$(printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","transcript_path":"%s","type":"agent-turn-complete","thread-id":"%s"}' "$sid" "$PWD" "$manual_event" "$tr_path" "$sid")
@@ -355,6 +391,11 @@ write_session() {
     [ -n "$register" ] && [ "$agent" = claude ] && [ "$event" = SessionStart ] && turn=working
     # The issue belongs to the session: a checkout may serve another one next.
     issue=${new_issue:-$(get issue)}
+    note=$(get note)
+    if [ -n "$new_note" ]; then
+      note=$new_note
+      has_jq && note=$(printf '%s' "$note" | jq -Rrs 'gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | .[0:1000]')
+    fi
     ended=$(get ended); [ "$event" = SessionEnd ] && ended=$now
     case "$event" in SessionStart|UserPromptSubmit) ended="" ;; esac
 
@@ -375,6 +416,7 @@ write_session() {
   "issue": "$(esc "$issue")",
   "title": "$(esc "$title")",
   "task": "$(esc "$task")",
+  "note": "$(esc "$note")",
   "turn": "$turn",
   "status": "$(esc "$status")",
   "prs": "$(esc "$prs")",
@@ -412,6 +454,7 @@ EOF
       else
         echo "Registered $path on $repo branch $branch${issue:+ (issue #$issue)}."
       fi
+      [ -z "$note" ] || echo "Note: $note"
     else
       echo "workplan-checkin: writing $path failed: $(printf '%s' "$out" | tr -d '\n' | cut -c1-300)" >&2
       return 1

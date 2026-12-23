@@ -199,3 +199,41 @@ push_result() { # OUTPUT
   hook Stop; written
   [ "$(jq -r .link "$OUT")" = "https://claude.ai/code/session_01Yes" ]
 }
+
+@test "note: recorded from stdin, kept by later hooks, and replaced by a new one" {
+  : > "$T/claude/projects/x/$ID.jsonl"
+  export CLAUDE_CODE_SESSION_ID=$ID
+  run "$CHECKIN" --register 12 --note - <<'NOTE'
+Fixes "a/b#1" with `go` for $5.
+  Next: rfay reviews.
+NOTE
+  [ "$status" -eq 0 ]
+  want='Fixes "a/b#1" with `go` for $5. Next: rfay reviews.'
+  [[ "$output" == *"Note: $want"* ]]
+  [ "$(jq -r .note "$OUT")" = "$want" ]
+  [ "$(jq -r .issue "$OUT")" = 12 ]
+
+  cp "$OUT" "$OLD"
+  : > "$T/t.jsonl"
+  hook Stop; written
+  [ "$(jq -r .note "$OUT")" = "$want" ]
+
+  run "$CHECKIN" --done --note "Merged"
+  [ "$(jq -r .note "$OUT")" = Merged ]
+  [ "$(jq -r .ended "$OUT")" != "" ]
+}
+
+@test "options: bad ones are refused without writing" {
+  export CLAUDE_CODE_SESSION_ID=$ID
+  run "$CHECKIN" --note
+  [ "$status" -eq 1 ]
+  run "$CHECKIN" --note "  "
+  [ "$status" -eq 1 ]
+  run "$CHECKIN" --register abc
+  [ "$status" -eq 1 ]
+  run "$CHECKIN" --bogus
+  [ "$status" -eq 1 ]
+  run "$CHECKIN" --help
+  [ "$status" -eq 0 ]
+  [ ! -e "$OUT" ]
+}

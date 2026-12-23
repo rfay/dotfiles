@@ -1,0 +1,104 @@
+---
+name: workplan
+description: Record this session's context in rfay's workplan tracker, so rfay can find the work again. Adds or updates the session's note on the Today page, links an issue, or marks the session done, with ~/bin/workplan-checkin. Use for "/workplan", "workplan-checkin", "register in workplan", "check in", "track this", "update workplan", "mark this session done in workplan", "what's on my workplan".
+argument-hint: "[note text | done | track [issue] | list]"
+---
+
+# Workplan
+
+`rfay/workplan` is a private repo that tracks every Claude and Codex session
+rfay runs. Its "Today" issue lists them. A hook already records each session's
+host, branch, title, PRs, whose turn it is, and the first line of the last
+message. It can't tell what the work is for or what happens next. You add
+that, as a note.
+
+If `~/bin/workplan-checkin` doesn't exist on this machine, say so and stop.
+
+## Which action
+
+| rfay says | Do |
+| --- | --- |
+| `/workplan`, "register", "check in", "update workplan" | [Write a note](#write-a-note) |
+| `/workplan <text>` | Write a note built on that text |
+| `/workplan done`, "mark this session done" | [Mark it done](#mark-it-done) |
+| `/workplan track`, "keep an issue for this" | [Track an issue](#track-an-issue) |
+| `/workplan list`, "what's on my workplan" | [Read Today](#read-today) |
+
+## Write a note
+
+Write it from the conversation; don't ask rfay for the text. Assume a reader
+who has forgotten this session. In one to three sentences, 400 characters or
+fewer, since Today cuts it there:
+
+1. What the work is for, with the issue or PR it's about.
+2. Where it stands: what is done, and what failed or is untested.
+3. What happens next, or exactly what rfay has to decide or do.
+
+Not "Working on the mkcert PR", but "Makes mkcert install its CA in snap and
+Flatpak Firefox (ddev/mkcert#31). PR #32 is open and passing; stasadev asked
+for a test on a real snap install. Next: rfay runs that on ub-2604."
+
+Run it from the checkout you're working in. The quoted `'EOF'` keeps backticks
+and `$` in the text from being run:
+
+```bash
+~/bin/workplan-checkin --note - <<'EOF'
+<the note>
+EOF
+```
+
+It replaces the earlier note, so include what still matters from that one. It
+also registers the session and rebuilds Today. Report what it prints. Never
+put a secret in a note.
+
+## Mark it done
+
+```bash
+~/bin/workplan-checkin --done --note - <<'EOF'
+<how it ended: what merged or was decided, and anything left over>
+EOF
+```
+
+If this session has an open workplan issue, close it too when its PR merged or
+the work was dropped.
+
+## Track an issue
+
+An issue is for work that outlives this session, or that several sessions
+share. Keep one only when rfay asks, or when this session already has one.
+
+Use `gh` with `-R rfay/workplan` if it's logged in. In a cloud session without
+it, attach the repo with `add_repo` (owner `rfay`, repo `workplan`, access
+`push`) and use the GitHub MCP tools. If neither works, say so once and carry
+on.
+
+1. Search open issues for the work, and reuse one that matches.
+2. Otherwise create one. Title: what the work is, in a few words. Body: the
+   goal, and links to the upstream issue or PR. Labels: one `status:*`,
+   `agent:claude` or `agent:codex`, and `host:<hostname>`.
+3. Link it by adding `--register <number>` to the `--note` command above.
+4. When you hand back, set the status label, removing the previous one, and
+   post one comment:
+
+   ```markdown
+   **<status>** · `<hostname>` · <agent>
+   - Checkout: `<absolute path>` on `<branch>`
+   - PR: <url, or none>
+   - Session: <claude.ai link, or how to resume>
+   - Next: <one line: what rfay or the next agent does>
+   ```
+
+Statuses: `status:running`, `status:waiting-on-me` (rfay must act),
+`status:in-review` (PR open, waiting on reviewers or CI), `status:parked`
+(paused on purpose). Close it as `completed` or `not_planned` when the PR
+merges or the work is dropped.
+
+## Read Today
+
+```bash
+gh issue list -R rfay/workplan --label digest --json body --jq '.[0].body'
+```
+
+Without `gh`, read the open issue labeled `digest` with the GitHub MCP tools.
+Lead with the sessions on rfay's turn: what each needs, and its link. Say when
+the page was rebuilt.
