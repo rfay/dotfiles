@@ -506,9 +506,8 @@ rfay makes most often across projects:
 
 | Skill | For |
 | --- | --- |
-| `commit-pr` | Committing with a repo's PR template, then `gh pr create` from the `rfay` fork |
-| `pr-review` | Reviewing a PR or branch against `upstream/main`, with optional manual testing |
-| `ci-failure` | Diagnosing GitHub Actions and Buildkite failures, including intermittent ones |
+| `commit-pr` | Outside DDEV repos: committing with a repo's PR template, then `gh pr create` from the `rfay` fork |
+| `pr-review` | Outside DDEV repos: reviewing a PR or branch against `upstream/main`, with optional manual testing |
 | `gh-comment` | Posting a labeled Claude comment on an issue or PR |
 | `writeup` | Writing a status or findings summary to `~/tmp/<date>_<topic>.md` |
 | `workplan` | Adding a note about the session to rfay/workplan, tracking an issue, handing work off or picking it up, or marking it done |
@@ -527,14 +526,20 @@ symlinks that lead outside it, and says so in its log (`host config snapshot:
 left out ...`). Each run of `link.sh` updates the copies, so edit the repo,
 not them. In the copied `CLAUDE.md` the imported files are filled in.
 
-A repo's own skills and `AGENTS.md` take precedence: `commit-pr`, for
-example, defers to the `ddev-commit` skill inside ddev and ddev.com.
-`ci-failure` reads Buildkite logs with `bk`, which needs `bk configure` or
-`BUILDKITE_API_TOKEN` in `~/.bash_secrets`.
+A repo's own skills and `AGENTS.md` take precedence. DDEV repositories use the
+`ddev` plugin from [ddev/agent-skills](https://github.com/ddev/agent-skills):
+`/ddev:review`, `/ddev:commit` and `/ddev:ci-failure`, which reads Buildkite
+logs with `bk`. When `claude` is installed, `link.sh` installs the plugin in
+each config directory whose `settings.json` doesn't mention it. To go without it
+on one machine, disable it with `claude plugin disable ddev@ddev-agent-skills`
+rather than uninstalling it. `link.sh` doesn't update it: turn on auto-update for
+the marketplace under `/plugin`, or run
+`claude plugin update ddev@ddev-agent-skills`.
 
 To add a skill, create `claude/skills/<name>/SKILL.md` and re-run `link.sh`.
 Edits to existing skills take effect immediately through the symlink, or on
-a runner's host at the next `link.sh`.
+a runner's host at the next `link.sh`, which also removes the links and copies
+of skills deleted from the repo.
 
 `claude/CLAUDE.md` holds global instructions for every project, such as the
 branch naming convention and pushing ddev branches to the `rfay` fork.

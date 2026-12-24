@@ -64,3 +64,45 @@ install() { run bash "$BATS_TEST_TMPDIR/part.sh"; [ "$status" -eq 0 ]; }
   [ "$(readlink "$HOME/.claude/skills/writeup")" = "$HOME/elsewhere" ]
   [ -d "$HOME/.claude/skills/other" ]
 }
+
+@test "links to skills gone from the repo are removed, others are kept" {
+  ln -s "$HOME/gone" "$BATS_TEST_TMPDIR/dangling"
+  install
+  mv "$BATS_TEST_TMPDIR/dangling" "$HOME/.claude/skills/other"
+  rm -rf "$D/claude/skills/writeup"
+  install
+  [ ! -L "$HOME/.claude/skills/writeup" ]
+  [ -L "$HOME/.claude/skills/other" ]
+  [ -L "$HOME/.claude/skills/workplan" ]
+  install
+  [ -z "$output" ]
+}
+
+# Runs the ddev plugin part with a stub claude that logs its arguments and
+# exits with $1.
+plugin() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho "${CLAUDE_CONFIG_DIR:-default} $*" >> "%s"\nexit %s\n' "$BATS_TEST_TMPDIR/calls" "$1" \
+    > "$BATS_TEST_TMPDIR/bin/claude"
+  chmod +x "$BATS_TEST_TMPDIR/bin/claude"
+  {
+    echo 'set -o errexit'
+    sed -n '/^# >>> ddev plugin >>>/,/^# <<< ddev plugin <<</p' "$BATS_TEST_DIRNAME/../link.sh"
+  } > "$BATS_TEST_TMPDIR/plugin.sh"
+  : > "$BATS_TEST_TMPDIR/calls"
+  run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$BATS_TEST_TMPDIR/plugin.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "the ddev plugin is installed in each config directory that lacks it" {
+  mkdir "$HOME/.claude-work"
+  echo '{"enabledPlugins": {"ddev@ddev-agent-skills": false}}' > "$HOME/.claude/settings.json"
+  plugin 0
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "$HOME/.claude-work plugin marketplace add ddev/agent-skills
+$HOME/.claude-work plugin install ddev@ddev-agent-skills --scope user" ]
+}
+
+@test "a failed ddev plugin install only warns" {
+  plugin 1
+  [[ "$output" == *"WARNING: could not install the ddev plugin"* ]]
+}

@@ -403,14 +403,19 @@ install_claude_skills() {
         echo "Linked Claude skill $name into $config_dir/skills"
       fi
     done
-    # Drop copies of skills that are gone from the repo.
-    for target in "$config_dir"/skills/*/; do
-      target=${target%/}
-      if [ ! -L "$target" ] && [ -e "$target/$COPY_MARK" ] &&
-         [ ! -d "$DIR/claude/skills/$(basename "$target")" ]; then
+    # Drop links to and copies of skills that are gone from the repo.
+    for target in "$config_dir"/skills/*; do
+      name=$(basename "$target")
+      [ ! -d "$DIR/claude/skills/$name" ] || continue
+      if [ -L "$target" ]; then
+        [ "$(readlink "$target")" = "$DIR/claude/skills/$name" ] || continue
+        rm -f "$target"
+      elif [ -e "$target/$COPY_MARK" ]; then
         rm -rf "$target"
-        echo "Removed Claude skill $(basename "$target") from $config_dir/skills"
+      else
+        continue
       fi
+      echo "Removed Claude skill $name from $config_dir/skills"
     done
   done
 }
@@ -522,6 +527,35 @@ register_gopls_mcp() {
 }
 
 register_gopls_mcp
+
+# >>> ddev plugin >>> (tests/link-claude.bats runs this part)
+# The ddev plugin has /ddev:review, /ddev:commit and /ddev:ci-failure, which
+# claude/skills/ leaves DDEV repositories to. A plugin that settings.json
+# already mentions is left alone, so one disabled there stays disabled.
+install_ddev_plugin() {
+  local config_dir plugin="ddev@ddev-agent-skills"
+  command -v claude >/dev/null 2>&1 || return 0
+  for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
+    config_dir=${config_dir%/}
+    [ -d "$config_dir" ] || continue
+    grep -q "\"$plugin\"" "$config_dir/settings.json" 2>/dev/null && continue
+    if [ "$config_dir" = "$HOME/.claude" ]; then
+      set -- env -u CLAUDE_CONFIG_DIR GIT_TERMINAL_PROMPT=0 claude
+    else
+      set -- env CLAUDE_CONFIG_DIR="$config_dir" GIT_TERMINAL_PROMPT=0 claude
+    fi
+    if "$@" plugin marketplace add ddev/agent-skills >/dev/null 2>&1 </dev/null &&
+       "$@" plugin install "$plugin" --scope user >/dev/null 2>&1 </dev/null; then
+      echo "Installed the ddev plugin for $config_dir"
+    else
+      echo "WARNING: could not install the ddev plugin for $config_dir." >&2
+      echo "  Run: claude plugin install ddev --marketplace ddev/agent-skills" >&2
+    fi
+  done
+}
+
+install_ddev_plugin
+# <<< ddev plugin <<<
 
 # Global Claude Code permission rules. Claude Code writes settings.json itself,
 # so it can't be a link: add each rule from claude/permissions.json that the
