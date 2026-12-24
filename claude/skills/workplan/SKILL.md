@@ -114,6 +114,7 @@ gh api repos/rfay/workplan/issues/12 --jq .body
 gh api repos/rfay/workplan/issues/12/comments --jq '.[].body'
 gh api repos/rfay/workplan/issues -f title='<title>' -F body=@<file> -f 'labels[]=status:running' -f 'labels[]=agent:claude'
 gh api -X PATCH repos/rfay/workplan/issues/12 -F body=@<file>
+gh api -X PATCH repos/rfay/workplan/issues/12 -f state=open
 gh api repos/rfay/workplan/issues/12/comments -F body=@<file>
 gh api repos/rfay/workplan/issues/12/labels -f 'labels[]=status:handoff'
 gh api -X DELETE repos/rfay/workplan/issues/12/labels/status:running
