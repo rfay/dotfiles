@@ -613,6 +613,40 @@ print(json.dumps(settings, indent=2))
 
 merge_claude_hooks
 
+# >>> coder startup >>> (tests/dotfiles-update.bats runs this part)
+# A Claude runner copies ~/.claude into a session before that session's hooks
+# run, so an update from the SessionStart hook comes one session late. Coder
+# workspaces have no cron or user systemd, but the ddev/coder-ddev freeform
+# template runs ~/.coder-startup.sh on every start, so keep a timer there. The
+# block goes first: what follows may never return. Other content is kept.
+install_coder_startup() {
+  local target="$HOME/.coder-startup.sh" rest="" text
+  [ -n "${CODER_WORKSPACE_NAME:-}" ] || return 0
+  if [ -f "$target" ]; then
+    rest=$(awk '/^# >>> rfay dotfiles/{skip=1} !skip && !(NR==1 && /^#!/){print} /^# <<< rfay dotfiles/{skip=0}' "$target")
+  fi
+  text="#!/usr/bin/env bash
+$MARK_BEGIN
+[ -x ~/bin/dotfiles-update ] && ~/bin/dotfiles-update --every 10 &
+$MARK_END${rest:+
+$rest}"
+  if [ "$text" != "$(cat "$target" 2>/dev/null)" ]; then
+    printf '%s\n' "$text" > "$target"
+    echo "Added the dotfiles updater to $target"
+  fi
+  chmod +x "$target"
+  # Start it now too; it exits if one is running. It must outlive the session
+  # or shell that ran this, and not inherit a session's credentials.
+  if [ -x ~/bin/dotfiles-update ] && command -v setsid >/dev/null 2>&1; then
+    env -i HOME="$HOME" PATH="$PATH" CODER_WORKSPACE_NAME="$CODER_WORKSPACE_NAME" \
+      ${SSH_AUTH_SOCK:+SSH_AUTH_SOCK="$SSH_AUTH_SOCK"} \
+      setsid ~/bin/dotfiles-update --every 10 >/dev/null 2>&1 </dev/null &
+  fi
+}
+
+install_coder_startup
+# <<< coder startup <<<
+
 # Codex reads ~/.codex/AGENTS.md but can't import files the way
 # claude/CLAUDE.md does, so copy the preferences in claude/CLAUDE.md, less its
 # imports and lines marked claude-only, and the workplan rule into a marker

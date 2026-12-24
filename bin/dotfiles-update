@@ -12,14 +12,21 @@
 #
 #   --background      detach and return at once (for hooks)
 #   --if-older MIN    skip if the last run was less than MIN minutes ago
+#   --every MIN       keep running, updating every MIN minutes; a second one
+#                     exits. link.sh has Coder workspaces start this, since a
+#                     Claude runner copies its skills before SessionStart runs.
 #   DOTFILES_UPDATE_DRY=1  report instead of running link.sh
 
-background="" if_older=""
+background="" if_older="" every=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --background) background=1 ;;
     --if-older) if_older=$2; shift ;;
-    *) echo "usage: dotfiles-update [--background] [--if-older MINUTES]" >&2; exit 2 ;;
+    --every)
+      every=${2:-}
+      case "$every" in ''|0|*[!0-9]*) echo "dotfiles-update: --every needs a number of minutes" >&2; exit 2 ;; esac
+      shift ;;
+    *) echo "usage: dotfiles-update [--background] [--if-older MINUTES] [--every MINUTES]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -36,6 +43,25 @@ cache="$HOME/.cache"
 mkdir -p "$cache"
 log="$cache/dotfiles-update.log"
 stamp="$cache/dotfiles-update.stamp"
+
+if [ -n "$every" ]; then
+  pidfile="$cache/dotfiles-update.pid"
+  # ~/.cache outlives a restart, so a saved pid may now be something else.
+  other=$(cat "$pidfile" 2>/dev/null)
+  case "$other" in
+    ''|*[!0-9]*) ;;
+    *) case "$(ps -o args= -p "$other" 2>/dev/null)" in *"dotfiles-update --every"*) exit 0 ;; esac ;;
+  esac
+  echo $$ > "$pidfile"
+  while :; do
+    # A fresh process each time runs the newest version of this script.
+    "$DIR/bin/dotfiles-update" >/dev/null 2>&1 </dev/null
+    if [ "$(wc -l < "$log")" -gt 2000 ]; then
+      tail -n 1000 "$log" > "$log.tmp" && mv "$log.tmp" "$log"
+    fi
+    sleep $(( every * 60 ))
+  done
+fi
 
 if [ -n "$if_older" ] && [ -f "$stamp" ] && \
    [ -z "$(find "$stamp" -mmin +"$if_older" 2>/dev/null)" ]; then
@@ -57,7 +83,11 @@ update() {
   if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
     echo "uncommitted changes; skipping"; return 0
   fi
-  git -C "$DIR" fetch -q origin main || { echo "fetch failed"; return 1; }
+  # origin is SSH on most machines, which fails with no agent connected. The
+  # repo is public, so HTTPS needs none; skip global config that rewrites it.
+  git -C "$DIR" fetch -q origin main ||
+    GIT_CONFIG_GLOBAL=/dev/null git -C "$DIR" fetch -q "${DOTFILES_UPDATE_URL:-https://github.com/rfay/dotfiles}" main ||
+    { echo "fetch failed"; return 1; }
   before=$(git -C "$DIR" rev-parse HEAD)
   if [ "$before" = "$(git -C "$DIR" rev-parse FETCH_HEAD)" ]; then
     echo "up to date at ${before:0:7}"; return 0

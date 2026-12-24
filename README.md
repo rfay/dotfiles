@@ -573,6 +573,11 @@ background at the start of every session, at most once an hour (from
 its own. Run it by hand to update now; it prints what it did, and the
 background runs log to `~/.cache/dotfiles-update.log`.
 
+On a Coder workspace `link.sh` also adds `dotfiles-update --every 10` to
+`~/.coder-startup.sh`, which the freeform template runs on every start, and
+starts it right away. That keeps the copies a Claude runner hands to new
+sessions at most 10 minutes old, on each workspace separately.
+
 It only fast-forwards: it does nothing when the checkout isn't on `main`,
 has uncommitted changes to tracked files, or has commits `origin/main`
 lacks. Sort those out by hand.
