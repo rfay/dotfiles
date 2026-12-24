@@ -511,7 +511,7 @@ rfay makes most often across projects:
 | `ci-failure` | Diagnosing GitHub Actions and Buildkite failures, including intermittent ones |
 | `gh-comment` | Posting a labeled Claude comment on an issue or PR |
 | `writeup` | Writing a status or findings summary to `~/tmp/<date>_<topic>.md` |
-| `workplan` | Adding a note about the session to rfay/workplan, linking an issue, or marking it done |
+| `workplan` | Adding a note about the session to rfay/workplan, tracking an issue, handing work off or picking it up, or marking it done |
 
 `link.sh` symlinks each skill directory into `~/.claude/skills/`, and into
 the `skills/` of any `cc-as.sh` profile directory (`~/.claude-<name>`) that
@@ -585,7 +585,8 @@ covers the labels and saved searches; these files here put the pieces on
 each machine:
 
 - `claude/skills/workplan` is the `/workplan` skill: it writes a note about the
-  session, links an issue, marks the session done, or reads Today. `link.sh`
+  session, links an issue, hands work to another session, account or agent
+  (`handoff.md`), picks it up, marks the session done, or reads Today. `link.sh`
   also links it into `~/.agents/skills/` for Codex.
 - `claude/instructions/workplan.md` is the check-in rule. `claude/CLAUDE.md`
   imports it, and `link.sh` copies it into a marker block in

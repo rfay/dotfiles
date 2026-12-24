@@ -18,6 +18,9 @@ where it stands, and what rfay has to do. Add that as a note.
   One to three sentences, 400 characters or fewer, for a reader who has
   forgotten this session. It replaces the earlier note. No secrets. If it
   fails, say so once and carry on.
-- When rfay mentions workplan, registering, checking in, tracking the work, or
-  marking the session done, use the `workplan` skill (`/workplan`). Without
-  skills, read `~/.agents/skills/workplan/SKILL.md`.
+- Hand work to another session, account or agent through GitHub, not a
+  `HANDOFF.md`: a pushed branch and a workplan issue.
+- When rfay mentions workplan, registering, checking in, tracking the work,
+  handing it off, picking up `rfay/workplan#<n>`, or marking the session done,
+  use the `workplan` skill (`/workplan`). Without skills, read
+  `~/.agents/skills/workplan/SKILL.md`.

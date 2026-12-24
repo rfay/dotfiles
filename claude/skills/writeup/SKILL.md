@@ -1,6 +1,6 @@
 ---
 name: writeup
-description: Write a markdown summary of the current work into ~/tmp, such as a PR's history and status, what was learned in an investigation, or an analysis of CI logs, so it can be read later or handed to another session. Use for "write a full summary of what has been done and its status", "write this explanation to a markdown file in ~/tmp", "write this analysis into ~/tmp/x.md", "write a short summary of what we've learned".
+description: Write a markdown summary of the current work into ~/tmp, such as a PR's history and status, what was learned in an investigation, or an analysis of CI logs, so it can be read later. To hand work to another session or account, use the workplan skill instead. Use for "write a full summary of what has been done and its status", "write this explanation to a markdown file in ~/tmp", "write this analysis into ~/tmp/x.md", "write a short summary of what we've learned".
 ---
 
 # Write a summary to ~/tmp
@@ -13,8 +13,7 @@ Never put it in the repo. Print the full path at the end.
 
 ## What
 
-Write for a reader with no access to this session, including a later Claude
-session that will be pointed at the file:
+Write for a reader with no access to this session:
 
 1. **Status** first: one paragraph on where things stand now and what is
    blocking.

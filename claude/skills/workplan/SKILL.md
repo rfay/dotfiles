@@ -1,7 +1,7 @@
 ---
 name: workplan
-description: Record this session's context in rfay's workplan tracker, so rfay can find the work again. Adds or updates the session's note on the Today page, links an issue, or marks the session done, with ~/bin/workplan-checkin. Use for "/workplan", "workplan-checkin", "register in workplan", "check in", "track this", "update workplan", "mark this session done in workplan", "what's on my workplan".
-argument-hint: "[note text | done | track [issue] | list]"
+description: Record this session's context in rfay's workplan tracker, so rfay can find the work again. Adds or updates the session's note on the Today page, links an issue, hands work off to another session, account or agent, picks it up, or marks the session done. Use for "/workplan", "workplan-checkin", "register in workplan", "check in", "track this", "update workplan", "mark this session done in workplan", "what's on my workplan", "hand this off", "write a handoff", "continue this in my other account", "pick up rfay/workplan#12".
+argument-hint: "[note text | done | track [issue] | handoff | pickup <issue> | list]"
 ---
 
 # Workplan
@@ -12,7 +12,8 @@ host, branch, title, PRs, whose turn it is, and the first line of the last
 message. It can't tell what the work is for or what happens next. You add
 that, as a note.
 
-If `~/bin/workplan-checkin` doesn't exist on this machine, say so and stop.
+If `~/bin/workplan-checkin` doesn't exist on this machine, say so. Handoff and
+pickup still work without it; skip the steps that run it.
 
 ## Which action
 
@@ -22,6 +23,8 @@ If `~/bin/workplan-checkin` doesn't exist on this machine, say so and stop.
 | `/workplan <text>` | Write a note built on that text |
 | `/workplan done`, "mark this session done" | [Mark it done](#mark-it-done) |
 | `/workplan track`, "keep an issue for this" | [Track an issue](#track-an-issue) |
+| `/workplan handoff`, "hand this off" | [handoff.md](handoff.md#hand-off) |
+| `/workplan pickup <issue>`, "pick up rfay/workplan#12" | [handoff.md](handoff.md#pick-up) |
 | `/workplan list`, "what's on my workplan" | [Read Today](#read-today) |
 
 ## Write a note
@@ -65,12 +68,10 @@ the work was dropped.
 ## Track an issue
 
 An issue is for work that outlives this session, or that several sessions
-share. Keep one only when rfay asks, or when this session already has one.
+share. Keep one only when rfay asks, when you hand work off, or when this
+session already has one.
 
-Use `gh` with `-R rfay/workplan` if it's logged in. In a cloud session without
-it, attach the repo with `add_repo` (owner `rfay`, repo `workplan`, access
-`push`) and use the GitHub MCP tools. If neither works, say so once and carry
-on.
+Read and write issues as in [GitHub access](#github-access).
 
 1. Search open issues for the work, and reuse one that matches.
 2. Otherwise create one. Title: what the work is, in a few words. Body: the
@@ -89,16 +90,36 @@ on.
    ```
 
 Statuses: `status:running`, `status:waiting-on-me` (rfay must act),
-`status:in-review` (PR open, waiting on reviewers or CI), `status:parked`
-(paused on purpose). Close it as `completed` or `not_planned` when the PR
-merges or the work is dropped.
+`status:in-review` (PR open, waiting on reviewers or CI), `status:handoff`
+(ready for another session to pick up), `status:parked` (paused on purpose).
+Close it as `completed` or `not_planned` when the PR merges or the work is
+dropped.
 
 ## Read Today
 
+Get the open issue labeled `digest`. Lead with the sessions on rfay's turn: what
+each needs, and its link. Then the work that's ready to pick up. Say when the
+page was rebuilt.
+
+## GitHub access
+
+These instructions allow `gh` for `rfay/workplan`; for other repos the usual
+rules stand. Use `gh api`: in a cloud session the other `gh` commands, such as
+`gh issue`, are refused.
+
 ```bash
-gh issue list -R rfay/workplan --label digest --json body --jq '.[0].body'
+gh api 'repos/rfay/workplan/issues?state=open&per_page=100' --jq '.[] | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'
+gh api 'repos/rfay/workplan/issues?state=open&labels=digest' --jq '.[0].body'
+gh api repos/rfay/workplan/issues/12 --jq .body
+gh api repos/rfay/workplan/issues/12/comments --jq '.[].body'
+gh api repos/rfay/workplan/issues -f title='<title>' -F body=@<file> -f 'labels[]=status:running' -f 'labels[]=agent:claude'
+gh api -X PATCH repos/rfay/workplan/issues/12 -F body=@<file>
+gh api repos/rfay/workplan/issues/12/comments -F body=@<file>
+gh api repos/rfay/workplan/issues/12/labels -f 'labels[]=status:handoff'
+gh api -X DELETE repos/rfay/workplan/issues/12/labels/status:running
 ```
 
-Without `gh`, read the open issue labeled `digest` with the GitHub MCP tools.
-Lead with the sessions on rfay's turn: what each needs, and its link. Say when
-the page was rebuilt.
+Write a body to a file first, so the shell doesn't run what's in it. If `gh`
+isn't logged in, a cloud session can attach the repo with `add_repo` (owner
+`rfay`, repo `workplan`, access `push`) and use the GitHub MCP tools. If
+neither works, say so once and carry on.
