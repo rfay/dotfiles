@@ -84,7 +84,12 @@ issues.
 6. Give rfay the line to paste into the next session, and ask them to keep
    this one open until it's been picked up:
 
-   > Pick up rfay/workplan#<number>
+   > Run `~/bin/dotfiles-update`, then follow
+   > `~/.agents/skills/workplan/handoff.md` to pick up rfay/workplan#<number>.
+
+   The machine it lands on may have an older copy of this skill, and a session
+   loads skills before the update runs. That path is a link into the dotfiles
+   checkout, so it's current once the update is done.
 
 ## Pick up
 
