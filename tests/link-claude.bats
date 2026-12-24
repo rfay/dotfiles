@@ -94,15 +94,28 @@ plugin() {
   [ "$status" -eq 0 ]
 }
 
-@test "the ddev plugin is installed in each config directory that lacks it" {
-  mkdir "$HOME/.claude-work"
+@test "the ddev plugin is installed and updated, except where it is disabled" {
+  mkdir "$HOME/.claude-work" "$HOME/.claude-runner"
   echo '{"enabledPlugins": {"ddev@ddev-agent-skills": false}}' > "$HOME/.claude/settings.json"
   plugin 0
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "$HOME/.claude-work plugin marketplace add ddev/agent-skills
-$HOME/.claude-work plugin install ddev@ddev-agent-skills --scope user" ]
+$HOME/.claude-work plugin install ddev@ddev-agent-skills --scope user
+$HOME/.claude-work plugin marketplace update ddev-agent-skills
+$HOME/.claude-work plugin update ddev@ddev-agent-skills --scope user" ]
+}
+
+@test "auto-update is turned on once, and stays off where it was turned off" {
+  mkdir "$HOME/.claude-work"
+  echo '{"model": "x", "extraKnownMarketplaces": {"ddev-agent-skills": {"source": {}}, "b": {"autoUpdate": false}}}' > "$HOME/.claude/settings.json"
+  echo '{"extraKnownMarketplaces": {"ddev-agent-skills": {"autoUpdate": false}}}' > "$HOME/.claude-work/settings.json"
+  plugin 0
+  jq -e '.model == "x" and .extraKnownMarketplaces["ddev-agent-skills"].autoUpdate and (.extraKnownMarketplaces.b.autoUpdate | not)' "$HOME/.claude/settings.json"
+  jq -e '.extraKnownMarketplaces["ddev-agent-skills"].autoUpdate == false' "$HOME/.claude-work/settings.json"
+  plugin 0
+  [ -z "$output" ]
 }
 
 @test "a failed ddev plugin install only warns" {
   plugin 1
-  [[ "$output" == *"WARNING: could not install the ddev plugin"* ]]
+  [[ "$output" == *"WARNING: could not install or update the ddev plugin"* ]]
 }

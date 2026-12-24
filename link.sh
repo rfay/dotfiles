@@ -530,28 +530,60 @@ register_gopls_mcp
 
 # >>> ddev plugin >>> (tests/link-claude.bats runs this part)
 # The ddev plugin has /ddev:review, /ddev:commit and /ddev:ci-failure, which
-# claude/skills/ leaves DDEV repositories to. A plugin that settings.json
-# already mentions is left alone, so one disabled there stays disabled.
+# claude/skills/ leaves DDEV repositories to. Each run installs or updates it,
+# and turns on auto-update, off by default for this marketplace, because
+# dotfiles-update runs link.sh only when the dotfiles change. A plugin or an
+# auto-update that settings.json turns off stays off.
 install_ddev_plugin() {
-  local config_dir plugin="ddev@ddev-agent-skills"
+  local config_dir target before after merged plugin="ddev@ddev-agent-skills"
   command -v claude >/dev/null 2>&1 || return 0
   for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
     config_dir=${config_dir%/}
     [ -d "$config_dir" ] || continue
-    grep -q "\"$plugin\"" "$config_dir/settings.json" 2>/dev/null && continue
+    # Not a config directory: a Claude runner keeps its own files there.
+    [ "$config_dir" != "$HOME/.claude-runner" ] || continue
+    target="$config_dir/settings.json"
+    grep -Eq "\"$plugin\": *false" "$target" 2>/dev/null && continue
     if [ "$config_dir" = "$HOME/.claude" ]; then
-      set -- env -u CLAUDE_CONFIG_DIR GIT_TERMINAL_PROMPT=0 claude
+      set -- env -u CLAUDE_CONFIG_DIR GIT_TERMINAL_PROMPT=0 claude plugin
     else
-      set -- env CLAUDE_CONFIG_DIR="$config_dir" GIT_TERMINAL_PROMPT=0 claude
+      set -- env CLAUDE_CONFIG_DIR="$config_dir" GIT_TERMINAL_PROMPT=0 claude plugin
     fi
-    if "$@" plugin marketplace add ddev/agent-skills >/dev/null 2>&1 </dev/null &&
-       "$@" plugin install "$plugin" --scope user >/dev/null 2>&1 </dev/null; then
-      echo "Installed the ddev plugin for $config_dir"
-    else
-      echo "WARNING: could not install the ddev plugin for $config_dir." >&2
+    before=$(ddev_plugin_path "$config_dir")
+    if ! { "$@" marketplace add ddev/agent-skills &&
+           "$@" install "$plugin" --scope user &&
+           "$@" marketplace update ddev-agent-skills &&
+           "$@" update "$plugin" --scope user; } >/dev/null 2>&1 </dev/null; then
+      echo "WARNING: could not install or update the ddev plugin for $config_dir." >&2
       echo "  Run: claude plugin install ddev --marketplace ddev/agent-skills" >&2
     fi
+    after=$(ddev_plugin_path "$config_dir")
+    [ "$before" = "$after" ] || echo "Installed ddev plugin ${after##*/} for $config_dir"
+
+    if command -v jq >/dev/null 2>&1; then
+      merged=$(jq 'if .extraKnownMarketplaces["ddev-agent-skills"] | . and (has("autoUpdate") | not)
+        then .extraKnownMarketplaces["ddev-agent-skills"].autoUpdate = true else . end
+      ' "$target" 2>/dev/null) || continue
+    else
+      merged=$(python3 -c '
+import json, sys
+settings = json.load(open(sys.argv[1]))
+entry = settings.get("extraKnownMarketplaces", {}).get("ddev-agent-skills")
+if entry: entry.setdefault("autoUpdate", True)
+print(json.dumps(settings, indent=2))
+' "$target" 2>/dev/null) || continue
+    fi
+    if [ -n "$merged" ] && [ "$merged" != "$(cat "$target")" ]; then
+      printf '%s\n' "$merged" > "$target"
+      echo "Turned on auto-update for ddev-agent-skills in $target"
+    fi
   done
+}
+
+# The plugin's install directory, which is named for its version.
+ddev_plugin_path() {
+  sed -n 's/.*"installPath": *"\([^"]*ddev-agent-skills[^"]*\)".*/\1/p' \
+    "$1/plugins/installed_plugins.json" 2>/dev/null | head -1
 }
 
 install_ddev_plugin

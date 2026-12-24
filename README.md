@@ -529,12 +529,12 @@ not them. In the copied `CLAUDE.md` the imported files are filled in.
 A repo's own skills and `AGENTS.md` take precedence. DDEV repositories use the
 `ddev` plugin from [ddev/agent-skills](https://github.com/ddev/agent-skills):
 `/ddev:review`, `/ddev:commit` and `/ddev:ci-failure`, which reads Buildkite
-logs with `bk`. When `claude` is installed, `link.sh` installs the plugin in
-each config directory whose `settings.json` doesn't mention it. To go without it
-on one machine, disable it with `claude plugin disable ddev@ddev-agent-skills`
-rather than uninstalling it. `link.sh` doesn't update it: turn on auto-update for
-the marketplace under `/plugin`, or run
-`claude plugin update ddev@ddev-agent-skills`.
+logs with `bk`. When `claude` is installed, `link.sh` installs or updates the
+plugin in each config directory, and turns on auto-update for its marketplace,
+so Claude Code also updates it between runs of `link.sh`. To go without the
+plugin on one machine, disable it with
+`claude plugin disable ddev@ddev-agent-skills`; uninstalled, it comes back.
+Auto-update turned off under `/plugin` stays off too.
 
 To add a skill, create `claude/skills/<name>/SKILL.md` and re-run `link.sh`.
 Edits to existing skills take effect immediately through the symlink, or on
