@@ -1,9 +1,13 @@
 ---
 name: pr-review
-description: Review a pull request or branch against its upstream base, including its linked issue, prior review comments, risks, test coverage, and optional manual testing. Use for "review this PR", "review #8311", "review https://github.com/.../pull/N", "do a final review", "are there any risks", "review and manually test this PR", "review the entire PR again (git diff upstream/main)".
+description: Review a pull request or branch against its upstream base in a repository that isn't DDEV's, including its linked issue, prior review comments, risks, test coverage, and optional manual testing. Use for "review this PR", "review #123", "review https://github.com/.../pull/N", "do a final review", "are there any risks", "review and manually test this PR", "review the entire PR again (git diff upstream/main)". Not for DDEV repositories (a git remote under github.com/ddev, a fork of one, or a DDEV add-on), where /ddev:review applies.
 ---
 
 # Review a PR
+
+In a DDEV repository (a remote under `github.com/ddev/`, a fork of one, or an
+add-on with a top-level `install.yaml`), use `/ddev:review` instead of this
+file. If it isn't installed, say so and carry on here.
 
 The review goes in the chat. **Do not post it to GitHub** unless the user asks;
 they usually want to read it first.

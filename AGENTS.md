@@ -36,6 +36,10 @@ breaking a machine. When behavior changes, update `README.md` too.
 - Registers `gopls mcp` as a user-scope MCP server in each of those config
   directories with `claude mcp add`, when `claude` and `gopls` are installed.
   Claude Code writes that config file itself, so it is never linked.
+- Installs or updates the `ddev` plugin from `ddev/agent-skills` in each of those
+  config directories, and turns on its marketplace's auto-update, unless
+  `settings.json` turns either off. DDEV repositories use its skills, so don't
+  add DDEV-specific ones to `claude/skills/`.
 - Adds the rules in `claude/permissions.json` to `permissions.allow` in each
   of those directories' `settings.json`, using `jq` or else `python3`. Claude
   Code writes `settings.json` itself, so it is merged, never linked; rules and

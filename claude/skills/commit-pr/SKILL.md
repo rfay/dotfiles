@@ -1,9 +1,13 @@
 ---
 name: commit-pr
-description: Commit work and open a pull request in any repository, following that repo's own conventions (its commit skill, AGENTS.md, or .github/PULL_REQUEST_TEMPLATE.md). Use for "commit this", "commit with the PR template", "add a new commit", "create a PR", "create a draft PR", "update the PR description", "I pushed this to the rfay remote, create a PR".
+description: Commit work and open a pull request in a repository that isn't DDEV's, following that repo's own conventions (its commit skill, AGENTS.md, or .github/PULL_REQUEST_TEMPLATE.md). Use for "commit this", "commit with the PR template", "add a new commit", "create a PR", "create a draft PR", "update the PR description", "I pushed this to the rfay remote, create a PR". Not for DDEV repositories (a git remote under github.com/ddev, a fork of one, or a DDEV add-on), where /ddev:commit applies.
 ---
 
 # Commit and open a PR
+
+In a DDEV repository (a remote under `github.com/ddev/`, a fork of one, or an
+add-on with a top-level `install.yaml`), use `/ddev:commit` instead of this
+file. If it isn't installed, say so and carry on here.
 
 ## 1. Find the repo's own rules first
 
@@ -39,9 +43,10 @@ test the change touched. Report a failure; don't commit around it.
 - When the user asks for credit, say in the body that Claude did the work.
 - Show `git log --stat -1` afterward.
 
-**Never push**, and don't offer to. The user pushes.
+Push only when the user asks or the repo's `AGENTS.md` allows it, following the
+push rules in the global `CLAUDE.md`.
 
-## 4. Create the PR (only after the user says it's pushed)
+## 4. Create the PR (once the branch is pushed)
 
 Work out where the branch lives. The user's fork remote is usually `rfay`;
 the canonical repo is `upstream` (or `origin` when there is no fork):
