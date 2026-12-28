@@ -11,6 +11,11 @@ Here are the bash, zsh, gitconfig, related dotfiles for rfay.
    per-machine settings (see `.shell-extra.example` and
    `.gitconfig.local.example`)
 
+In a Coder workspace, `coder dotfiles -y https://github.com/rfay/dotfiles` does
+steps 1 and 2: it clones to `~/.config/coderv2/dotfiles` and runs `install.sh`,
+which only runs `link.sh`. If the workspace already has a clone somewhere else,
+keep using that one, because its links stay in place.
+
 This repo is public. `link.sh` sets `core.hooksPath` so that
 `githooks/pre-commit` refuses commits that add token-shaped strings, private
 keys, or files such as `.claude.json`. It also runs `gitleaks` when that is

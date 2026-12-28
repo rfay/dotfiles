@@ -6,7 +6,8 @@ breaking a machine. When behavior changes, update `README.md` too.
 
 ## How the repo gets onto a machine
 
-`./link.sh` does all setup and is safe to re-run. It:
+`./link.sh` does all setup and is safe to re-run. `install.sh` only runs it, under
+a name that `coder dotfiles` looks for. `link.sh`:
 
 - Symlinks every item in `LINKITEMS` into `$HOME` (`.gitconfig`,
   `.oh-my-zsh`, `bin/*`, ...). Anything already a symlink is skipped, and a
