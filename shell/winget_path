@@ -1,0 +1,28 @@
+# Sourced by shell/bash_profile and link.sh in git-bash on Windows.
+#
+# winget puts a symlink to each portable program (jq, claude) in
+# AppData/Local/Microsoft/WinGet/Links. In an ssh login Windows can refuse to
+# run those links ("Permission denied"), though the programs they point to run.
+# So put each program's own directory on PATH just ahead of Links.
+winget_real_path() {
+  local links before after link target dir dirs=""
+  case ":$PATH:" in
+    */Microsoft/WinGet/Links:*) ;;
+    *) return 0 ;;
+  esac
+  before=${PATH%%/Microsoft/WinGet/Links*}
+  after=${PATH#"$before/Microsoft/WinGet/Links"}
+  links="${before##*:}/Microsoft/WinGet/Links"
+  before=${before%"${before##*:}"}
+  for link in "$links"/*; do
+    [ -L "$link" ] || continue
+    target=$(readlink "$link") || continue
+    case "$target" in /*) ;; *) continue ;; esac
+    dir=${target%/*}
+    case ":$PATH:$dirs" in *":$dir:"*) continue ;; esac
+    dirs="$dirs$dir:"
+  done
+  PATH="$before$dirs$links$after"
+}
+winget_real_path
+unset -f winget_real_path

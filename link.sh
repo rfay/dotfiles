@@ -39,6 +39,8 @@ case "$OSTYPE" in
     fi
     rm -f "$probe/link"
     rmdir "$probe"
+    # jq and claude, used below, can fail over ssh without this.
+    . "$DIR/shell/winget_path"
     ;;
 esac
 
@@ -501,7 +503,7 @@ link_agent_instructions
 # keeps in its own config file, so register it there rather than linking.
 # Each cc-as.sh profile (~/.claude-<name>) has its own config file.
 register_gopls_mcp() {
-  local config_dir
+  local config_dir out
   command -v claude >/dev/null 2>&1 || return 0
   if ! command -v gopls >/dev/null 2>&1; then
     echo "NOTE: gopls is not installed, so Claude Code gets no gopls MCP server." >&2
@@ -518,10 +520,11 @@ register_gopls_mcp() {
       set -- env CLAUDE_CONFIG_DIR="$config_dir" claude
     fi
     "$@" mcp get gopls >/dev/null 2>&1 && continue
-    if "$@" mcp add --scope user gopls -- gopls mcp >/dev/null 2>&1; then
+    if out=$("$@" mcp add --scope user gopls -- gopls mcp 2>&1); then
       echo "Registered the gopls MCP server for $config_dir"
     else
-      echo "WARNING: could not register the gopls MCP server for $config_dir." >&2
+      echo "WARNING: could not register the gopls MCP server for $config_dir:" >&2
+      echo "$out" >&2
     fi
   done
 }
@@ -535,7 +538,7 @@ register_gopls_mcp
 # dotfiles-update runs link.sh only when the dotfiles change. A plugin or an
 # auto-update that settings.json turns off stays off.
 install_ddev_plugin() {
-  local config_dir target before after merged plugin="ddev@ddev-agent-skills"
+  local config_dir target before after merged out plugin="ddev@ddev-agent-skills"
   command -v claude >/dev/null 2>&1 || return 0
   for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
     config_dir=${config_dir%/}
@@ -550,11 +553,12 @@ install_ddev_plugin() {
       set -- env CLAUDE_CONFIG_DIR="$config_dir" GIT_TERMINAL_PROMPT=0 claude plugin
     fi
     before=$(ddev_plugin_path "$config_dir")
-    if ! { "$@" marketplace add ddev/agent-skills &&
+    if ! out=$({ "$@" marketplace add ddev/agent-skills &&
            "$@" install "$plugin" --scope user &&
            "$@" marketplace update ddev-agent-skills &&
-           "$@" update "$plugin" --scope user; } >/dev/null 2>&1 </dev/null; then
-      echo "WARNING: could not install or update the ddev plugin for $config_dir." >&2
+           "$@" update "$plugin" --scope user; } 2>&1 </dev/null); then
+      echo "WARNING: could not install or update the ddev plugin for $config_dir:" >&2
+      echo "$out" >&2
       echo "  Run: claude plugin install ddev --marketplace ddev/agent-skills" >&2
     fi
     after=$(ddev_plugin_path "$config_dir")
@@ -593,13 +597,14 @@ install_ddev_plugin
 # so it can't be a link: add each rule from claude/permissions.json that the
 # file lacks to its permissions.allow, and keep everything else in it.
 merge_claude_permissions() {
-  local config_dir target merged ok src="$DIR/claude/permissions.json"
+  local config_dir target merged ok err src="$DIR/claude/permissions.json"
   if command -v jq >/dev/null 2>&1; then :
   elif command -v python3 >/dev/null 2>&1; then :
   else
     echo "WARNING: neither jq nor python3 is installed; claude/permissions.json was not applied." >&2
     return 0
   fi
+  err=$(mktemp)
   for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
     config_dir=${config_dir%/}
     [ -d "$config_dir" ] || continue
@@ -610,7 +615,7 @@ merge_claude_permissions() {
       merged=$(jq --slurpfile add "$src" '
         .permissions.allow = reduce $add[0].permissions.allow[] as $rule
           (.permissions.allow // []; if any(.[]; . == $rule) then . else . + [$rule] end)
-      ' "$target" 2>/dev/null) || ok=0
+      ' "$target" 2>"$err") || ok=0
     else
       merged=$(python3 -c '
 import json, sys
@@ -618,16 +623,18 @@ settings = json.load(open(sys.argv[1]))
 allow = settings.setdefault("permissions", {}).setdefault("allow", [])
 allow += [r for r in json.load(open(sys.argv[2]))["permissions"]["allow"] if r not in allow]
 print(json.dumps(settings, indent=2))
-' "$target" "$src" 2>/dev/null) || ok=0
+' "$target" "$src" 2>"$err") || ok=0
     fi
     if [ "$ok" = 0 ] || [ -z "$merged" ]; then
-      echo "WARNING: could not update $target; is it valid JSON? Leaving it alone." >&2
+      echo "WARNING: could not update $target, so it was left alone:" >&2
+      cat "$err" >&2
     elif [ "$merged" != "$(cat "$target")" ]; then
       # Writing in place keeps the file's permissions, and a symlink stays a symlink.
       printf '%s\n' "$merged" > "$target"
       echo "Added claude/permissions.json rules to $target"
     fi
   done
+  rm -f "$err"
 }
 
 merge_claude_permissions
@@ -636,13 +643,14 @@ merge_claude_permissions
 # into settings.json like the permissions: a hook whose command is already
 # there for that event is skipped, and other hooks are kept.
 merge_claude_hooks() {
-  local config_dir target merged ok src="$DIR/claude/hooks.json"
+  local config_dir target merged ok err src="$DIR/claude/hooks.json"
   if command -v jq >/dev/null 2>&1; then :
   elif command -v python3 >/dev/null 2>&1; then :
   else
     echo "WARNING: neither jq nor python3 is installed; claude/hooks.json was not applied." >&2
     return 0
   fi
+  err=$(mktemp)
   for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
     config_dir=${config_dir%/}
     [ -d "$config_dir" ] || continue
@@ -655,7 +663,7 @@ merge_claude_hooks() {
           reduce $e.value[] as $group (.;
             if any(.hooks[$e.key][]?.hooks[]?; .command == $group.hooks[0].command)
             then . else .hooks[$e.key] = ((.hooks[$e.key] // []) + [$group]) end))
-      ' "$target" 2>/dev/null) || ok=0
+      ' "$target" 2>"$err") || ok=0
     else
       merged=$(python3 -c '
 import json, sys
@@ -666,15 +674,17 @@ for event, groups in json.load(open(sys.argv[2]))["hooks"].items():
     commands = [h.get("command") for g in have for h in g.get("hooks", [])]
     have += [g for g in groups if g["hooks"][0]["command"] not in commands]
 print(json.dumps(settings, indent=2))
-' "$target" "$src" 2>/dev/null) || ok=0
+' "$target" "$src" 2>"$err") || ok=0
     fi
     if [ "$ok" = 0 ] || [ -z "$merged" ]; then
-      echo "WARNING: could not update $target; is it valid JSON? Leaving it alone." >&2
+      echo "WARNING: could not update $target, so it was left alone:" >&2
+      cat "$err" >&2
     elif [ "$merged" != "$(cat "$target")" ]; then
       printf '%s\n' "$merged" > "$target"
       echo "Added claude/hooks.json hooks to $target"
     fi
   done
+  rm -f "$err"
 }
 
 merge_claude_hooks

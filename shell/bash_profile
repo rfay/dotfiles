@@ -20,6 +20,10 @@ export PATH=/usr/local/bin:/usr/local/sbin:$HOME/bin:$PATH:$GOPATH/bin
 case "$OSTYPE" in
   msys|cygwin)
     [ -x /c/Windows/System32/OpenSSH/ssh.exe ] && export PATH="/c/Windows/System32/OpenSSH:$PATH"
+    # jq, claude and other winget programs, which can fail over ssh
+    _dotfiles_shell_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    [ -r "${_dotfiles_shell_dir}/winget_path" ] && source "${_dotfiles_shell_dir}/winget_path"
+    unset _dotfiles_shell_dir
     ;;
 esac
 

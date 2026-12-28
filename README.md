@@ -36,6 +36,11 @@ elevated shell). Without the variable, `ln -s` silently copies files.
 shells. If Windows won't allow symlinks, `link.sh` warns and makes copies;
 turn on Developer Mode, then re-run it.
 
+Over ssh, Windows can refuse to run the symlinks winget makes for `jq`,
+`claude`, and other portable programs (`Permission denied`).
+`shell/winget_path` puts the real programs' directories ahead of winget's
+`Links` directory on PATH, for login shells and for `link.sh`.
+
 ## Clones from before October 20, 2026
 
 On October 20, 2026 this repo's history was replaced with a single new commit
