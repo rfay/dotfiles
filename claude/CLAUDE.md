@@ -21,5 +21,6 @@
 - To find approved GitHub PRs, never rely on `review:approved`, `--review approved`, or `reviewDecision`. They are empty unless the repo requires approvals, which ddev repos don't. Check each reviewer's latest non-comment review instead:
   `gh pr list -R OWNER/REPO --state open --draft=false --limit 200 --json number,title,author,url,reviews --jq '.[] | select([.reviews | map(select(.state != "COMMENTED")) | group_by(.author.login)[] | max_by(.submittedAt) | .state] | index("APPROVED")) | "#\(.number)\t\(.author.login)\t\(.title)\t\(.url)"'`
   The same applies to "changes requested" (match `CHANGES_REQUESTED`).
+- Create a pending GitHub review with `/usr/bin/gh api -X POST repos/OWNER/REPO/pulls/N/reviews --input review.json` (no `event`), not the GitHub MCP tool `pull_request_review_write`. That tool drops the body of a pending review and still reports success (github/github-mcp-server#3953), and GitHub can't add one later. Put points about specific lines in `comments`, because "Files changed" shows only those. Read the body and comments back before telling me the review is there. If `gh` isn't signed in as me, tell me instead of posting a review without its text.
 @~/.agents/instructions/gopls.md
 @~/.agents/instructions/workplan.md
