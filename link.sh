@@ -368,6 +368,17 @@ esac
 runner_host() { [ -d ~/.claude-runner ] || [ -d ~/claude-runner ]; }
 COPY_MARK=".copied-from-rfay-dotfiles"
 
+# A runner started with SELF_HOSTED_RUNNER_HOST_CONFIG_DIR copies that
+# directory instead of ~/.claude. A host with several runners can have one for
+# each, as claude-runner/host-config-2, claude-runner/runner-2/host-config or
+# claude-runner-2/host-config. Prints those that exist, one per line.
+runner_config_dirs() {
+  local dir
+  for dir in "$HOME"/.config/claude-runner*/{,*/}host-config*/ "$HOME"/.claude-runner*/{,*/}host-config*/; do
+    [ ! -d "$dir" ] || echo "${dir%/}"
+  done
+}
+
 # ours SOURCE TARGET: whether TARGET is free, or this script made it.
 ours() {
   if [ -L "$2" ]; then [ "$(readlink "$2")" = "$1" ]; return; fi
@@ -378,11 +389,14 @@ ours() {
 # other tools (spec-kitty, decodie) install their own skills there too.
 # cc-as.sh profiles (~/.claude-<name>) get the same skills.
 install_claude_skills() {
-  local config_dir skill name target
+  local config_dir skill name target copy runner_dirs
+  runner_dirs=$(runner_config_dirs)
   mkdir -p ~/.claude/skills
-  for config_dir in "$HOME/.claude" "$HOME"/.claude-*/; do
+  while IFS= read -r config_dir; do
     config_dir=${config_dir%/}
     [ -d "$config_dir" ] || continue
+    copy=""
+    if runner_host || grep -qxF -- "$config_dir" <<< "$runner_dirs"; then copy=1; fi
     mkdir -p "$config_dir/skills"
     for skill in "$DIR"/claude/skills/*/; do
       skill=${skill%/}
@@ -392,7 +406,7 @@ install_claude_skills() {
         echo "WARNING: $target exists and isn't from these dotfiles; leaving it alone." >&2
         continue
       fi
-      if runner_host; then
+      if [ -n "$copy" ]; then
         [ ! -L "$target" ] && diff -r -x "$COPY_MARK" "$skill" "$target" >/dev/null 2>&1 && continue
         rm -rf "$target"
         cp -R "$skill" "$target"
@@ -419,7 +433,7 @@ install_claude_skills() {
       fi
       echo "Removed Claude skill $name from $config_dir/skills"
     done
-  done
+  done < <(printf '%s\n' "$HOME/.claude" "$HOME"/.claude-*/ "$runner_dirs")
 }
 
 install_claude_skills

@@ -78,6 +78,45 @@ install() { run bash "$BATS_TEST_TMPDIR/part.sh"; [ "$status" -eq 0 ]; }
   [ -z "$output" ]
 }
 
+@test "each runner's own config directory gets copies of the skills only" {
+  dirs=(.config/claude-runner/host-config .config/claude-runner/host-config-2
+    .config/claude-runner/runner-3/host-config .config/claude-runner-4/host-config
+    ".claude-runner/my runner/host-config")
+  for dir in "${dirs[@]}"; do
+    mkdir -p "$HOME/$dir/skills/other"
+    echo mine > "$HOME/$dir/CLAUDE.md"
+  done
+  install
+  echo "new step" >> "$D/claude/skills/workplan/SKILL.md"
+  rm -rf "$D/claude/skills/writeup"
+  install
+  for dir in "${dirs[@]}"; do
+    grep -q "new step" "$HOME/$dir/skills/workplan/SKILL.md"
+    [ -z "$(find "$HOME/$dir" -type l)" ]
+    [ ! -e "$HOME/$dir/skills/writeup" ]
+    [ -d "$HOME/$dir/skills/other" ]
+    [ "$(cat "$HOME/$dir/CLAUDE.md")" = mine ]
+  done
+  install
+  [ -z "$output" ]
+}
+
+@test "a runner's config directory doesn't stop links in ~/.claude" {
+  mkdir -p "$HOME/.config/claude-runner/host-config"
+  install
+  [ -L "$HOME/.claude/skills/workplan" ]
+  [ ! -L "$HOME/.config/claude-runner/host-config/skills/workplan" ]
+  [ -f "$HOME/.config/claude-runner/host-config/skills/workplan/SKILL.md" ]
+}
+
+@test "several runners that share ~/.claude, as in Coder, need nothing of their own" {
+  mkdir -p "$HOME/.claude-runner/hooks/runner-"{1,2,3,4} "$HOME/.claude-runner/ddev-config/runner-"{1,2,3,4}
+  install
+  [ -f "$HOME/.claude/skills/workplan/SKILL.md" ]
+  [ -z "$(find "$HOME/.claude" -type l)" ]
+  [ -z "$(find "$HOME/.claude-runner/hooks" "$HOME/.claude-runner/ddev-config" -type f)" ]
+}
+
 # Runs the ddev plugin part with a stub claude that logs its arguments and
 # exits with $1.
 plugin() {

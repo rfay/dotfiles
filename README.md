@@ -536,6 +536,13 @@ symlinks that lead outside it, and says so in its log (`host config snapshot:
 left out ...`). Each run of `link.sh` updates the copies, so edit the repo,
 not them. In the copied `CLAUDE.md` the imported files are filled in.
 
+A runner started with `SELF_HOSTED_RUNNER_HOST_CONFIG_DIR` copies that
+directory instead of `~/.claude`. `link.sh` copies the skills, but not
+`CLAUDE.md`, into every `host-config*` directory in `~/.config/claude-runner*`
+or `~/.claude-runner*`, or one level further down, so each of several runners
+can have its own. A runner takes its copy when it starts, so it sees an update
+only after it restarts, which it normally does after each session.
+
 A repo's own skills and `AGENTS.md` take precedence. DDEV repositories use the
 `ddev` plugin from [ddev/agent-skills](https://github.com/ddev/agent-skills):
 `/ddev:review`, `/ddev:commit` and `/ddev:ci-failure`, which reads Buildkite

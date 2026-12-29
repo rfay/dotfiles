@@ -27,7 +27,9 @@ a name that `coder dotfiles` looks for. `link.sh`:
   they live outside `.claude/` so they don't also load as project skills
   here. Keep repo-specific rules in that repo's own skills, not these.
   On a host of Claude runners it copies them, and `CLAUDE.md`, because runners
-  leave symlinks out of the sessions they start. Test this with
+  leave symlinks out of the sessions they start. The skills, but not
+  `CLAUDE.md`, also go into the `host-config*` directories of runners that
+  don't use `~/.claude`. Test this with
   `bats tests/link-claude.bats`.
 - Symlinks `claude/CLAUDE.md` as `CLAUDE.md` in the same directories. It
   replaces an identical file there, and leaves a different one alone with a
