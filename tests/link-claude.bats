@@ -40,6 +40,21 @@ install() { run bash "$BATS_TEST_TMPDIR/part.sh"; [ "$status" -eq 0 ]; }
   [ -z "$output" ]
 }
 
+@test "a runner's host adds its own host.md to the copy" {
+  mkdir -p "$HOME/.claude-runner" "$HOME/.agents/instructions"
+  install
+  ! grep -q "host.md" "$HOME/.claude/CLAUDE.md"
+  echo "only on this host" > "$HOME/.agents/instructions/host.md"
+  install
+  [ "$(tail -1 "$HOME/.claude/CLAUDE.md")" = "only on this host" ]
+  grep -q '^# Workplan check-ins' "$HOME/.claude/CLAUDE.md"
+  install
+  [ -z "$output" ]
+  echo "changed" > "$HOME/.agents/instructions/host.md"
+  install
+  [ "$(tail -1 "$HOME/.claude/CLAUDE.md")" = "changed" ]
+}
+
 @test "copies follow edits and removals in the repo" {
   mkdir "$HOME/.claude-runner"
   install

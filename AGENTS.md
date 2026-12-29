@@ -36,6 +36,8 @@ a name that `coder dotfiles` looks for. `link.sh`:
   warning.
 - Symlinks each file in `claude/instructions/` into `~/.agents/instructions/`,
   where `claude/CLAUDE.md` imports it, with the same rule for an existing file.
+  `host.md` there is the machine's own, for instructions that apply only to it;
+  never add a file of that name to the repo.
 - Registers `gopls mcp` as a user-scope MCP server in each of those config
   directories with `claude mcp add`, when `claude` and `gopls` are installed.
   Claude Code writes that config file itself, so it is never linked.

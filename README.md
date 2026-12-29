@@ -566,6 +566,12 @@ is left alone with a warning: merge it into `claude/CLAUDE.md`, remove it,
 and re-run `link.sh`. Codex gets the same preferences, copied by `link.sh` into
 `~/.codex/AGENTS.md`; end a line with `<!-- claude-only -->` to leave it out.
 
+For instructions that apply to one machine, write
+`~/.agents/instructions/host.md` there. `claude/CLAUDE.md` imports it last, and
+Claude Code ignores the import where the file doesn't exist. On a runner's host,
+re-run `link.sh` after editing it, because the copied `CLAUDE.md` includes its
+text. Codex doesn't get it.
+
 `claude/instructions/` holds instruction files that `claude/CLAUDE.md`
 imports with `@~/.agents/instructions/<file>`, such as `gopls.md` for Go work
 through the gopls MCP server. `link.sh` links each one into

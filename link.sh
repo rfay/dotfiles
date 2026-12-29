@@ -450,13 +450,18 @@ fi
 # the same content is replaced; one that differs is left alone, so
 # instructions written on this machine aren't lost.
 install_claude_md() {
-  local config_dir target line text src="$DIR/claude/CLAUDE.md"
+  local config_dir target line file text src="$DIR/claude/CLAUDE.md"
   local mark="<!-- Copied by link.sh in rfay/dotfiles. Edit claude/CLAUDE.md there, not this file. -->"
   text=$mark
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
-      "@~/.agents/instructions/"*) line="
-$(cat "$DIR/claude/instructions/${line##*/}")" ;;
+      "@~/.agents/instructions/"*)
+        file="$DIR/claude/instructions/${line##*/}"
+        # host.md is this machine's own file, so it isn't in the repo.
+        [ -f "$file" ] || file="$HOME/.agents/instructions/${line##*/}"
+        [ -f "$file" ] || continue
+        line="
+$(cat "$file")" ;;
     esac
     text="$text
 $line"

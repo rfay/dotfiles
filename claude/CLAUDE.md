@@ -24,3 +24,4 @@
 - Create a pending GitHub review with `/usr/bin/gh api -X POST repos/OWNER/REPO/pulls/N/reviews --input review.json` (no `event`), not the GitHub MCP tool `pull_request_review_write`. That tool drops the body of a pending review and still reports success (github/github-mcp-server#3953), and GitHub can't add one later. Put points about specific lines in `comments`, because "Files changed" shows only those. Read the body and comments back before telling me the review is there. If `gh` isn't signed in as me, tell me instead of posting a review without its text.
 @~/.agents/instructions/gopls.md
 @~/.agents/instructions/workplan.md
+@~/.agents/instructions/host.md
