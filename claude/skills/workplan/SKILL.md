@@ -27,6 +27,10 @@ pickup still work without it; skip the steps that run it.
 | `/workplan pickup <issue>`, "pick up rfay/workplan#12" | [handoff.md](handoff.md#pick-up) |
 | `/workplan list`, "what's on my workplan" | [Read Today](#read-today) |
 
+For a handoff or a pickup, read `~/.agents/skills/workplan/handoff.md` when it
+exists, not the copy next to this file. Runners copy skills when they start,
+so a session's own copy can be older than the current steps.
+
 ## Write a note
 
 Write it from the conversation; don't ask rfay for the text. Assume a reader

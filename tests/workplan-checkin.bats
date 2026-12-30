@@ -50,6 +50,34 @@ JSONL
   [ "$(jq -r .title "$OUT")" = Mine ]
 }
 
+rename_call() { # SESSION_ID TITLE IS_ERROR
+  jq -nc --arg s "$1" --arg t "$2" --argjson e "$3" '
+    {type: "assistant", message: {content: [{type: "tool_use", id: "t-\($t)", name: "mcp__claude-code-remote__set_session_title", input: {session_id: $s, title: $t}}]}},
+    {type: "user", message: {content: [{type: "tool_result", tool_use_id: "t-\($t)", is_error: $e, content: "x"}]}}'
+}
+
+@test "claude: a name set with set_session_title wins over the AI title" {
+  export CLAUDE_CODE_REMOTE_SESSION_ID=cse_abc
+  { rename_call session_abc Renamed false; echo '{"type":"ai-title","aiTitle":"Theirs"}'; } > "$T/in"
+  claude_checkin < "$T/in"
+  [ "$(jq -r .title "$OUT")" = Renamed ]
+}
+
+@test "claude: renaming another session, or a failed rename, doesn't count" {
+  export CLAUDE_CODE_REMOTE_SESSION_ID=cse_abc
+  { rename_call session_other Other false; rename_call session_abc Failed true
+    echo '{"type":"ai-title","aiTitle":"Theirs"}'; } > "$T/in"
+  claude_checkin < "$T/in"
+  [ "$(jq -r .title "$OUT")" = Theirs ]
+}
+
+@test "claude: the latest given name wins" {
+  export CLAUDE_CODE_REMOTE_SESSION_ID=cse_abc
+  { rename_call session_abc Renamed false; echo '{"type":"custom-title","customTitle":"Mine"}'; } > "$T/in"
+  claude_checkin < "$T/in"
+  [ "$(jq -r .title "$OUT")" = Mine ]
+}
+
 @test "claude: no title yet" {
   claude_checkin <<<'{"type":"user","message":{"content":"hello"}}'
   [ "$(jq -r .title "$OUT")" = "" ]

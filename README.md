@@ -628,7 +628,7 @@ each machine:
 - `bin/workplan-checkin` records every session, Claude or Codex, as one JSON
   file on the `sessions` branch of `rfay/workplan`: account, client (web,
   desktop, CLI), host, checkout, repo and branch, the title Claude or Codex
-  gave the session (or yours, from `/rename`), first prompt, start,
+  gave the session (or the one you or an agent gave it), first prompt, start,
   last-active and end times, and the link or command to resume it. The
   sweep turns these into the Sessions table of the Today issue. It runs
   as a Claude Code `SessionStart`, `UserPromptSubmit`, `Stop` and
