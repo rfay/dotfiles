@@ -638,7 +638,8 @@ each machine:
   writes when a turn ends, and when one has run for 45 seconds, and asks for
   a rebuild of the Today issue at most every 15 minutes over all machines.
   A session can also register itself with `workplan-checkin --register
-  [issue]`, which writes in the foreground and reports the result, and add
+  [issue]`, which writes in the foreground, reports the result and prints the
+  session's row for the issue's History table, and add
   context for Today with `--note "<text>"`; tell a
   session "register in workplan" and the check-in rule has it do that.
   `workplan-checkin --done` ("mark this session done in workplan") marks it

@@ -53,7 +53,8 @@ Usage: workplan-checkin [--register [issue]] [--note TEXT|-] [--done]
 Records this Claude or Codex session in rfay/workplan and rebuilds Today.
 Run it inside the session, from the checkout you're working in.
 
-  --register [issue]  Show this session now, and link a workplan issue.
+  --register [issue]  Show this session now, and link a workplan issue. With
+                      an issue, prints this session's row for its History table.
   --note TEXT         Context for rfay: the goal, where it stands, what's
                       next. Replaces the earlier note. - reads stdin.
   --done              Mark the session ended.
@@ -235,6 +236,19 @@ write_session() {
     jq -Rrs '[split("\n")[] | select(test("[[:alnum:]]") and (test("^\\s*(#|\\||```|---|>)") | not))][0] // ""
       | gsub("\\[(?<t>[^\\]]*)\\]\\([^)]*\\)"; .t) | gsub("\\*\\*|`"; "") | sub("^\\s*([-*]|\\d+\\.)\\s+"; "")
       | if length > 160 then .[0:159] + "…" else . end' 2>/dev/null
+  }
+
+  # This session's row in a workplan issue's History table. The agent fills in
+  # <event>. The zone is spelled out because Git Bash has no zone names.
+  history_row() {
+    local name where
+    name=$(printf '%s' "${title:-${task:-untitled}}" | tr '|[]`\r\n' '/()    ' | cut -c1-90)
+    case "$link" in
+      http*) where="[$name]($link)" ;;
+      *) where="$name, \`$link\`" ;;
+    esac
+    printf '| %s | %s | %s | %s | <event> |' \
+      "$(TZ=MST7MDT,M3.2.0,M11.1.0 date '+%Y-%m-%d %H:%M %Z')" "$where" "${account:-?}" "$host"
   }
 
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -455,6 +469,7 @@ EOF
         echo "Registered $path on $repo branch $branch${issue:+ (issue #$issue)}."
       fi
       [ -z "$note" ] || echo "Note: $note"
+      [ -z "$issue" ] || [ "$event" = SessionEnd ] || echo "History row: $(history_row)"
     else
       echo "workplan-checkin: writing $path failed: $(printf '%s' "$out" | tr -d '\n' | cut -c1-300)" >&2
       return 1

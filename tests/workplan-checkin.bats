@@ -27,7 +27,7 @@ CURL
 
 claude_checkin() { # transcript on stdin
   cat > "$T/claude/projects/x/$ID.jsonl"
-  CLAUDE_CODE_SESSION_ID=$ID run "$CHECKIN" --register
+  CLAUDE_CODE_SESSION_ID=$ID run "$CHECKIN" --register ${ISSUE:-}
   [ "$status" -eq 0 ]
 }
 
@@ -60,7 +60,7 @@ codex_checkin() { # THREAD_SOURCE
   echo "{\"type\":\"session_meta\",\"payload\":{\"thread_source\":\"$1\"}}" > "$T/codex/sessions/rollout-1-$ID.jsonl"
   echo "{\"id\":\"$ID\",\"thread_name\":\"Create worktree\"}" > "$T/codex/session_index.jsonl"
   unset CLAUDE_CODE_SESSION_ID
-  CODEX_THREAD_ID=$ID run "$CHECKIN" --register
+  CODEX_THREAD_ID=$ID run "$CHECKIN" --register ${ISSUE:-}
   [ "$status" -eq 0 ]
 }
 
@@ -236,4 +236,23 @@ NOTE
   run "$CHECKIN" --help
   [ "$status" -eq 0 ]
   [ ! -e "$OUT" ]
+}
+
+@test "register: prints a History row for the issue, safe in a table" {
+  export ISSUE=12 WORKPLAN_ACCOUNT=me@example.com CLAUDE_CODE_REMOTE_SESSION_ID=cse_abc
+  claude_checkin <<<'{"type":"custom-title","customTitle":"Fix [a] | b"}'
+  row=$(printf '%s\n' "$output" | grep '^History row: ')
+  [[ "$row" == *" | [Fix (a) / b](https://claude.ai/code/session_abc) | me@example.com | "*" | <event> |" ]]
+  [[ "$row" =~ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\ M[SD]T ]]
+}
+
+@test "register: a local session's History row says how to resume it" {
+  unset CLAUDE_CODE_REMOTE_SESSION_ID
+  ISSUE=12 claude_checkin <<<'{"type":"custom-title","customTitle":"Mine"}'
+  [[ "$output" == *"| Mine, \`claude --resume $ID\` |"* ]]
+}
+
+@test "register: no History row without an issue" {
+  claude_checkin <<<'{"type":"custom-title","customTitle":"Mine"}'
+  [[ "$output" != *"History row"* ]]
 }

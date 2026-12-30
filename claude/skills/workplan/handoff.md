@@ -58,8 +58,20 @@ issues.
    projects, VMs, logins, connectors, scheduled tasks, watched PRs>
 
    ## Links
-   <project file, this session, logs that matter>
+   <project file, logs that matter>
+
+   ## Session name
+   <what to call the next session, in a few words>
+
+   ## History
+   | When | Session | Account | Host | Event |
+   | --- | --- | --- | --- | --- |
    ```
+
+   Today reads the last two sections, so keep their headings and columns.
+   History has a row for each time the work changed hands, oldest first. Keep
+   the rows already there. If the body has no History but it or the comments
+   name earlier sessions, add a row for each, with `?` for what isn't known.
 
    Write "none" under a heading rather than dropping it, so a gap is visible.
    Say what is confirmed and what is a guess. No secrets: say where they are
@@ -78,19 +90,29 @@ issues.
    issues, so a handoff in a closed one goes unseen. Set the label
    `status:handoff`, replacing the other `status:*` label, and run
    `~/bin/workplan-checkin --register <number> --note -` with the next step.
+   It prints this session's History row: add it to the issue's table with the
+   event `handed off`. If it prints none, write the row yourself.
    Then stop work on it: two sessions pushing one branch lose commits. Turn
    off anything here that would still act, such as a watched PR or a
    scheduled task.
 
-6. Give rfay the line to paste into the next session, and ask them to keep
-   this one open until it's been picked up:
+6. Give rfay the line to paste into a new session, in a code block so it can
+   be copied, and the repositories to choose there. Ask them to keep this
+   session open until it's been picked up:
 
-   > Run `~/bin/dotfiles-update`, then follow
-   > `~/.agents/skills/workplan/handoff.md` to pick up rfay/workplan#<number>.
+   ```text
+   Pick up rfay/workplan#<number>
+   ```
 
-   The machine it lands on may have an older copy of this skill, and a session
-   loads skills before the update runs. That path is a link into the dotfiles
-   checkout, so it's current once the update is done.
+   Don't give a link instead: rfay mostly works in the Claude app on macOS, a
+   claude.ai link opens the browser, and GitHub removes `claude://` links.
+
+   For a session that doesn't know this skill, or a machine whose copy may be
+   old, give this line:
+
+   ```text
+   Run ~/bin/dotfiles-update, then follow ~/.agents/skills/workplan/handoff.md to pick up rfay/workplan#<number>
+   ```
 
 ## Pick up
 
@@ -109,17 +131,22 @@ issues.
    they differ.
 
 4. **If the label isn't `status:handoff`,** another session may still be on
-   it. Tell rfay who had it last and ask before changing anything.
+   it. Tell rfay who had it last, from the end of the History table, and ask
+   before changing anything.
 
 5. **Report back** before you change any code: the goal, the state, the next
    step, and anything missing or different from what the issue says. rfay can
    still ask the old session.
 
-6. **Claim it.** Reopen the issue if it's closed. Set `status:running`, add
-   this session's `agent:*` and `host:<hostname>` labels, comment "Picked up
-   by <claude.ai link, or host and agent>", and run
-   `~/bin/workplan-checkin --register <number> --note -`.
-   Tell rfay the old session can be marked done.
+6. **Claim it.** Reopen the issue if it's closed. Set `status:running`, and add
+   this session's `agent:*` and `host:<hostname>` labels. Rename this session
+   to the issue's "Session name" if you have a tool that can, such as
+   `set_session_title` in a cloud session; otherwise give rfay the
+   `/rename <name>` line to type. Then run
+   `~/bin/workplan-checkin --register <number> --note -`, and add the History
+   row it prints to the issue's table with the event `picked up`. Fetch the
+   body again just before you change it, and change only that table.
+   Tell rfay which session had it before, and that it can be marked done.
 
 ## A whole project
 
